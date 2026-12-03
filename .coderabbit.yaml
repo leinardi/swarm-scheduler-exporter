@@ -1,0 +1,64 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+#
+# CodeRabbit's review settings for this repository (docs.coderabbit.ai/reference/configuration).
+# The review rules themselves are not repeated here: CodeRabbit reads AGENTS.md and the skills
+# under .agents/skills/ as code guidelines by default. This file only says what not to review and
+# which of its linters to leave to the commit hooks.
+language: en-US
+
+reviews:
+  profile: chill
+  poem: false
+  in_progress_fortune: false
+  sequence_diagrams: false
+
+  auto_review:
+    enabled: true
+    drafts: false
+    # Dependency bumps are checked in CI: cargo-deny and the tests for crates, the image build for
+    # the base images, the pre-commit run for the hooks and the docs build for Zensical.
+    ignore_usernames:
+      - dependabot[bot]
+
+  # Captured, generated, or copied from another repository.
+  path_filters:
+    # Fetched from make-common (make mk-common-update).
+    - "!.mk/.mk-common-version"
+    - "!.mk/docker.mk"
+    - "!.mk/help.mk"
+    - "!.mk/image.mk"
+    - "!.mk/password.mk"
+    - "!.mk/pre-commit.mk"
+    - "!.mk/rust-release.mk"
+    - "!.mk/rust.mk"
+    - "!.mk/zensical.mk"
+    - "!scripts/bootstrap-mk-common.sh"
+    # Engine API captures and golden files. The metric inventory next to them stays reviewed.
+    - "!tests/testdata/engine_wire/**"
+    - "!tests/testdata/metrics/scrape.golden"
+    - "!testenv/tests/integration/testdata/**"
+    # The landing page, used as shipped by repo-docs-toolkit.
+    - "!overrides/home.html"
+    - "!docs/stylesheets/home.css"
+    # Written by the documentation restructure tool.
+    - "!docs/internal/restructure/*.json"
+    - "!Cargo.lock"
+    - "!tools/docs/uv.lock"
+
+  # The commit hooks and CI already run these, with the repository's own configuration.
+  tools:
+    actionlint:
+      enabled: false
+    checkmake:
+      enabled: false
+    clippy:
+      enabled: false
+    markdownlint:
+      enabled: false
+    shellcheck:
+      enabled: false
+    yamllint:
+      enabled: false
+
+chat:
+  art: false
