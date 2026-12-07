@@ -81,7 +81,7 @@ hyper-util = { version = "0.1.21", default-features = false, features = [
 http-body-util = "0.1.5"
 bytes = "1.12.1"
 # The daemon's JSON error bodies the socket-proxy test reads.
-serde_json = "1.0.154"
+serde_json = "1.0.157"
 # The socket-proxy test's image and variable-name patterns.
 regex = "1.13.1"
 # The signals the launcher sends the exporter, without unsafe code.
