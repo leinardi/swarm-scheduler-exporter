@@ -153,7 +153,7 @@ tokio = { version = "1.54.1", default-features = false, features = [
 # The gzip exposition's decoding (tests/exposition.rs); the pure-Rust backend, so no C zlib.
 flate2 = { version = "1.1.10", default-features = false, features = ["rust_backend"] }
 # The Engine API fixtures of the conversion tests, decoded into bollard's models.
-serde_json = "1.0.154"
+serde_json = "1.0.157"
 # The bound of the conversion tests' decoding helper.
 serde = { version = "1.0.229", default-features = false }
 # The captured logs of the tests: a scoped subscriber and a writer that keeps what was logged.
