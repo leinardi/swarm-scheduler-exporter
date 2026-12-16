@@ -37,18 +37,24 @@ DIST_DIR ?= dist
 # Version metadata (generic, derived from git when available), as go.mk has it.
 GIT_COMMIT  ?= $(shell git rev-parse --short=12 HEAD 2>/dev/null || echo "none")
 GIT_VERSION ?= $(shell git describe --tags --dirty --always 2>/dev/null || echo "v0.0.0")
-BUILD_DATE  ?= $(shell date -u +"%Y-%m-%dT%H:%M:%SZ")
+# The clock's date, read once per make run on first use (a recursive $(shell date) would read it at
+# every expansion, and one run could stamp two dates). go.mk and rust.mk define it alike.
+_mk_clock_date ?=
+_MK_CLOCK_DATE = $(or $(_mk_clock_date),$(eval _mk_clock_date := $$(shell date -u +"%Y-%m-%dT%H:%M:%SZ"))$(_mk_clock_date))
+BUILD_DATE  ?= $(_MK_CLOCK_DATE)
 
 # HEAD's commit date in UTC, the date the release workflows stamp; empty outside git. BUILD_DATE
 # stays the clock's by default; a consumer that wants a stamp that only moves with a commit, so a
-# repeated build is a cache hit, sets before the include:
-#   BUILD_DATE ?= $(or $(GIT_COMMIT_DATE),$(shell date -u +"%Y-%m-%dT%H:%M:%SZ"))
+# repeated build is a cache hit, sets before the include (_MK_CLOCK_DATE, the clock read once per
+# make run, may be named there):
+#   BUILD_DATE ?= $(or $(GIT_COMMIT_DATE),$(_MK_CLOCK_DATE))
 GIT_COMMIT_DATE ?= $(shell TZ=UTC git log -1 --format=%cd --date=format-local:%Y-%m-%dT%H:%M:%SZ 2>/dev/null)
 
 # RUST_STAMP_PREFIX: the binary reads its version at compile time from <prefix>_VERSION,
 # <prefix>_COMMIT and <prefix>_DATE (option_env! or env!), e.g. RUST_STAMP_PREFIX := MYAPP.
 # Empty: no stamps. Only the builds (rust-build through RUST_BUILD_ENV) and rust-run stamp, so the
-# tests see the binary's defaults.
+# tests see the binary's defaults. rust-run's binary inherits the stamps in its environment too,
+# unless RUST_RUN_UNSTAMPED is set.
 # RUST_VERSION_ENV is the assignment list, for a consumer's own recipes.
 RUST_STAMP_PREFIX ?=
 RUST_VERSION_ENV = $(if $(strip $(RUST_STAMP_PREFIX)), \
@@ -68,7 +74,14 @@ RUST_BUILD_ENV ?= $(RUST_VERSION_ENV)
 RUST_FEATURES ?= --all-features
 
 # cargo-deny's scope; --workspace checks every member's graph, not only the root package's.
+# rust-deny and rust-deny-shipped pass --locked themselves, as every cargo command here does, and
+# drop a --locked given here (cargo-deny refuses the flag twice), so a consumer that set
+# RUST_DENY_ARGS := --workspace --locked keeps working and may drop its override. The drop happens
+# after the shell has parsed the arguments, so a quoted "--locked" is dropped too.
 RUST_DENY_ARGS ?= --workspace
+
+# rust-deny-offline takes RUST_DENY_ARGS too, and passes --frozen (cargo-deny's --locked and
+# --offline) itself, dropping a --locked, --offline or --frozen given here for the same reason.
 
 # The shipped graphs rust-deny-shipped checks the bans of, each on its own: a space-separated list
 # of <manifest>:<config> pairs, a crate's Cargo.toml and the cargo-deny config its shipped graph is
@@ -78,6 +91,15 @@ RUST_DENY_SHIPPED ?=
 
 # rust-run's binary, for a package with more than one; empty lets cargo pick the only one.
 RUST_RUN_BIN ?=
+
+# RUST_RUN_UNSTAMPED: non-empty runs rust-run's binary without the stamp variables in its
+# environment (they are still compiled in), for a binary that refuses unknown <prefix>_*
+# variables. rust-run then sets cargo's runner for every target
+# (target.'cfg(all())'.runner = env -u ...): a runner the workspace configures under a cfg() key
+# makes cargo refuse the run (two matching runners), and one under the exact target triple wins
+# over it and gets the stamps. Empty by default: the binary inherits them, as before.
+RUST_RUN_UNSTAMPED ?=
+_RUST_RUN_UNSTAMPED = $(if $(and $(strip $(RUST_RUN_UNSTAMPED)),$(strip $(RUST_STAMP_PREFIX))), --config "target.'cfg(all())'.runner='env -u $(RUST_STAMP_PREFIX)_VERSION -u $(RUST_STAMP_PREFIX)_COMMIT -u $(RUST_STAMP_PREFIX)_DATE'")
 
 # Where cargo writes: its effective target directory (the binaries) and build directory (a build
 # script's OUT_DIR, which is the target directory unless build.build-dir moves it), as cargo
@@ -119,7 +141,7 @@ rust-dist: ## Build the binary BIN_NAME in RUST_DIST_PROFILE (release), with the
 
 .PHONY: rust-run
 rust-run: ## Run the binary with the version stamps (ARGS="...")
-	$(RUST_VERSION_ENV) $(CARGO) run --locked $(if $(strip $(RUST_RUN_BIN)),--bin "$(RUST_RUN_BIN)") -- $(ARGS)
+	$(RUST_VERSION_ENV) $(CARGO) run --locked$(_RUST_RUN_UNSTAMPED) $(if $(strip $(RUST_RUN_BIN)),--bin "$(RUST_RUN_BIN)") -- $(ARGS)
 
 .PHONY: rust-test
 rust-test: ## Run the Rust tests
@@ -143,11 +165,22 @@ rust-doc: ## Check the Rust documentation, warnings as errors
 
 .PHONY: rust-deny
 rust-deny: ## Check the Rust dependencies with cargo-deny (advisories, licences, bans, sources; network)
-	$(CARGO) deny $(RUST_DENY_ARGS) check
+	set -- $(RUST_DENY_ARGS); for arg do shift; [ "$$arg" = --locked ] || set -- "$$@" "$$arg"; done; \
+	$(CARGO) deny --locked "$$@" check
+
+# Every check but the advisories, never touching the network: --frozen keeps cargo-deny, and the
+# cargo metadata it runs, offline, so the locked dependencies must already be fetched
+# (cargo fetch --locked); a cold cache fails rather than fetches. For CI's per-change gate, where a
+# newly published advisory against an untouched crate should not fail an unrelated change: run
+# rust-deny (advisories included) where the dependencies change and on a schedule.
+.PHONY: rust-deny-offline
+rust-deny-offline: ## Check licences, bans and sources with cargo-deny (no advisories; offline: run cargo fetch --locked first)
+	set -- $(RUST_DENY_ARGS); for arg do shift; case "$$arg" in --locked|--offline|--frozen) ;; *) set -- "$$@" "$$arg" ;; esac; done; \
+	$(CARGO) deny --frozen "$$@" check bans licenses sources
 
 # One rust-deny-shipped recipe line per pair, so make stops at the first that fails.
 define _RUST_DENY_SHIPPED_LINE
-	$(CARGO) deny --manifest-path "$(word 1,$(subst :, ,$(1)))" --config "$(word 2,$(subst :, ,$(1)))" check bans
+	$(CARGO) deny --locked --manifest-path "$(word 1,$(subst :, ,$(1)))" --config "$(word 2,$(subst :, ,$(1)))" check bans
 
 endef
 
