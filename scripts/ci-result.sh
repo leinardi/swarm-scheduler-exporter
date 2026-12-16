@@ -27,25 +27,28 @@
 #   NEEDS  the needs context as JSON (toJSON(needs)): each job's result
 #   EVENT  the event that started the run
 #   CODE   the changes job's code output: true, false, or empty when it gave none
+#   DEPS   the changes job's deps output, likewise
 #
-# Every needed job must succeed, except two skips, each allowed only when it was asked for:
-# conventional-commits off a pull request (it runs on pull requests only), and rust and image on a
-# pull request whose changes job decided, exactly code=false, that they cannot be affected. An
-# empty or any other CODE (FALSE, a changes job that failed) allows no skip, and jq compares
-# case-sensitively. The changes job itself must succeed.
+# Every needed job must succeed, except three skips, each allowed only when it was asked for:
+# conventional-commits off a pull request (it runs on pull requests only), rust and image on a pull
+# request whose changes job decided, exactly code=false, that they cannot be affected, and audit
+# whenever the changes job decided exactly deps=false (a push, or a pull request that changes no
+# dependency input). An empty or any other value (FALSE, a changes job that failed) allows no skip,
+# and jq compares case-sensitively. The changes job itself must succeed.
 
 set -euo pipefail
 
 : "${NEEDS:?NEEDS is not set}"
 : "${EVENT:?EVENT is not set}"
 CODE=${CODE-}
+DEPS=${DEPS-}
 
 if ! jq -e 'type == "object" and length > 0' >/dev/null <<<"${NEEDS}"; then
 	echo "::error::NEEDS is not a non-empty object of job results."
 	exit 1
 fi
 
-failed="$(jq -r --arg event "${EVENT}" --arg code "${CODE}" '
+failed="$(jq -r --arg event "${EVENT}" --arg code "${CODE}" --arg deps "${DEPS}" '
   ["rust", "image"] as $code_only
   | to_entries[]
   | select(.value.result != "success")
@@ -55,6 +58,7 @@ failed="$(jq -r --arg event "${EVENT}" --arg code "${CODE}" '
         and (
           ($event != "pull_request" and .key == "conventional-commits")
           or ($event == "pull_request" and $code == "false" and (.key | IN($code_only[])))
+          or ($deps == "false" and .key == "audit")
         )
       ) | not
     )

@@ -278,9 +278,9 @@ jobs:
         id: changes
         run: scripts/ci-changes.sh "${GITHUB_EVENT_NAME}" "${GITHUB_OUTPUT}"
 
-  # The Rust workspace: the same workspace-wide commands as make verify-rust and the pre-commit hooks,
-  # plus cargo-deny (advisories, licences, bans and sources; the advisory database needs the
-  # network), at the release the release's audit runs. The toolchain matches rust-toolchain.toml.
+  # The Rust workspace: the same workspace-wide commands as make verify-rust and the pre-commit
+  # hooks, plus cargo-deny's licences, bans and sources, offline (the advisories are the audit
+  # job's), at the release the release's audit runs. The toolchain matches rust-toolchain.toml.
   # The tests include the meta crate's. The cache is saved only on master, the one ref whose caches
   # every pull request can restore, under shared-key ci, which pre-commit-all restores too. Skipped
   # only on a pull request the changes job decided, with an explicit false, cannot affect it.
@@ -336,8 +336,38 @@ jobs:
         uses: leinardi/gh-composite-actions/setup-cargo-deny@addc113a34e0a96ca2e08218380fdecad2fdd230 # v1.4.2
 
       # The root is a package as well as the workspace, so rust.mk passes --workspace: without it
-      # cargo-deny would check the exporter's graph only, not the meta and testenv crates.
-      - name: Check dependencies with cargo-deny
+      # cargo-deny would check the exporter's graph only, not the meta and testenv crates. Offline
+      # (--frozen, after the fetch above) and without the advisories, so an advisory published
+      # against a crate this change did not touch cannot fail it: the audit job runs them.
+      - name: Check dependencies with cargo-deny (licences, bans, sources)
+        run: make rust-deny-offline
+
+  # cargo-deny with every check, the RustSec advisories included (the database needs the network),
+  # as the release's audit job and the weekly scan run it, on a pull request that changes an input
+  # of make rust-deny (scripts/ci-changes.sh: the manifests, the lock file, deny.toml, the make
+  # targets, the toolchain, this workflow); Dependabot's cargo pull requests qualify. A push skips
+  # it: the release audits the commit it releases, and scheduled-scan.yaml audits master weekly, so a
+  # new advisory does not turn master red. Skipped only on an explicit deps=false.
+  audit:
+    needs: changes
+    if: needs.changes.outputs.deps != 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # cargo-deny reads the graph through cargo metadata, with the pinned toolchain.
+      - name: Set up Rust
+        run: rustup toolchain install --no-self-update
+
+      - name: Set up cargo-deny
+        uses: leinardi/gh-composite-actions/setup-cargo-deny@addc113a34e0a96ca2e08218380fdecad2fdd230 # v1.4.2
+
+      - name: Check the Rust dependencies with cargo-deny
         run: make rust-deny
 
   # The release's packaging path, on every pull request and every push to master: the static release
@@ -484,9 +514,9 @@ jobs:
   # The one check that stands for the rest, for the branch ruleset to require and for release.yaml
   # to gate on: GitHub counts a skipped required job as passing, so this job runs always and
   # decides, through scripts/ci-result.sh (meta/tests/ci_gates.rs). Every needed job must succeed,
-  # changes included, except two skips: the pull-request-only conventional-commits off a pull
-  # request, and rust and image on a pull request the changes job decided, exactly code=false, they
-  # cannot be affected by. The reviewdog jobs only annotate pull requests and are not needed:
+  # changes included, except three skips: the pull-request-only conventional-commits off a pull
+  # request, rust and image on a pull request the changes job decided, exactly code=false, they
+  # cannot be affected by, and audit wherever it decided exactly deps=false. The reviewdog jobs only annotate pull requests and are not needed:
   # pre-commit-all is the gate they annotate for.
   ci-result:
     if: always()
@@ -496,6 +526,7 @@ jobs:
       - changes
       - rust
       - image
+      - audit
     runs-on: ubuntu-latest
     timeout-minutes: 5
 
@@ -510,4 +541,5 @@ jobs:
           NEEDS: ${{ toJSON(needs) }}
           EVENT: ${{ github.event_name }}
           CODE: ${{ needs.changes.outputs.code }}
+          DEPS: ${{ needs.changes.outputs.deps }}
         run: scripts/ci-result.sh

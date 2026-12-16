@@ -233,7 +233,11 @@ being released:
   the release's own SHA, on `master`, and its `ci-result` job must have passed on the run's newest
   attempt.
 - **The code was tested on that commit.** `ci-result` needs the `rust` job (rustfmt, clippy, the
-  tests, the docs and cargo-deny) and `pre-commit-all` (every hook on every file).
+  tests, the docs and cargo-deny's licences, bans and sources, offline) and `pre-commit-all`
+  (every hook on every file). The RustSec advisories are not part of the push run: CI's `audit`
+  job runs them only on a pull request that changes an input of `make rust-deny`, so the release's
+  own `audit` job (below) is what checks them for the commit being released, and
+  `scheduled-scan.yaml` checks `master` every week.
 - **The packaging was tested on that commit.** `ci-result` needs the `image` job, which runs on
   every push and every pull request that changes more than documentation (the `changes` job,
   `scripts/ci-changes.sh`; a push never skips it). It builds the static binaries with
@@ -491,10 +495,12 @@ check for that. The rulesets are managed as code in
 
 The checks to require are `ci-result` and `integration`, set there as
 `default_branch_required_checks = ["ci-result", "integration"]`. `ci-result` needs every other job
-of `ci.yaml` (`pre-commit-all`, `conventional-commits`, `changes`, `rust` and `image`) and fails
-unless each one succeeded, with two exceptions: `conventional-commits` may be skipped off pull
-requests, and `rust` and `image` on a pull request whose `changes` job decided, exactly
-`code=false`, that it changes only documentation (`scripts/ci-result.sh`). A new
+of `ci.yaml` (`pre-commit-all`, `conventional-commits`, `changes`, `rust`, `image` and `audit`)
+and fails unless each one succeeded, with three exceptions: `conventional-commits` may be skipped
+off pull requests, `rust` and `image` on a pull request whose `changes` job decided, exactly
+`code=false`, that it changes only documentation, and `audit` wherever `changes` decided exactly
+`deps=false`: a push, or a pull request that changes no input of `make rust-deny`
+(`scripts/ci-result.sh`). A new
 `ci.yaml` job therefore becomes required by joining `ci-result`'s `needs`, not the ruleset, and
 GitHub counting a skipped required job as passing is why the jobs themselves are not listed.
 `integration` runs in its own workflow, which `ci-result` cannot need, so it is required by name.

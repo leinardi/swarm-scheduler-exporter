@@ -51,6 +51,8 @@ const SUITE_IF: &str =
 /// The notice's condition, the suite's inverse.
 const SKIP_IF: &str =
     "github.event_name == 'pull_request' && steps.changes.outputs.code == 'false'";
+/// The audit's condition: skipped only on an explicit false.
+const AUDIT_IF: &str = "needs.changes.outputs.deps != 'false'";
 /// How both workflows run the decision.
 const CHANGES_RUN: &str = r#"scripts/ci-changes.sh "${GITHUB_EVENT_NAME}" "${GITHUB_OUTPUT}""#;
 
@@ -179,15 +181,15 @@ fn a_pull_request_skips_only_what_it_cannot_affect() {
     }
 }
 
-/// A push or a dispatch checks everything, without reading git.
+/// A push or a dispatch checks everything but the advisories, without reading git.
 #[test]
-fn a_push_checks_everything() {
+fn a_push_checks_everything_but_the_advisories() {
     let scratch = ScratchRepo::new();
     for event in ["push", "workflow_dispatch"] {
         std::fs::write(scratch.path().join(OUTPUT), "").unwrap_or_else(|error| panic!("{error}"));
         let (ok, printed, written) = changes(&scratch, event);
         assert!(ok, "{event}: {printed}");
-        assert_eq!(written, decided(true, true), "{event}");
+        assert_eq!(written, decided(true, false), "{event}");
     }
 }
 
@@ -262,6 +264,7 @@ fn needs(results: &[(&str, &str)]) -> String {
         "changes",
         "rust",
         "image",
+        "audit",
     ];
     let entries: Vec<String> = jobs
         .iter()
@@ -276,13 +279,15 @@ fn needs(results: &[(&str, &str)]) -> String {
     format!("{{{}}}", entries.join(","))
 }
 
-/// Whether ci-result passes a run of `event` with these `needs` and the changes job's `code`.
-fn result(needs: &str, event: &str, code: &str) -> bool {
+/// Whether ci-result passes a run of `event` with these `needs` and the changes job's `code`
+/// and `deps`.
+fn result(needs: &str, event: &str, code: &str, deps: &str) -> bool {
     let root = meta::repo().root().to_path_buf();
     isolated(&script(RESULT_SCRIPT), &root)
         .env("NEEDS", needs)
         .env("EVENT", event)
         .env("CODE", code)
+        .env("DEPS", deps)
         .output()
         .unwrap_or_else(|error| panic!("run {RESULT_SCRIPT}: {error}"))
         .status
@@ -380,8 +385,34 @@ fn ci_result_allows_only_the_skips_that_were_asked_for() {
         ("no needs at all", "{}".to_owned(), "push", "true", false),
     ];
     for (name, needs, event, code, passes) in cases {
-        assert_eq!(result(&needs, event, code), passes, "{name}");
+        assert_eq!(result(&needs, event, code, "true"), passes, "{name}");
     }
+}
+
+/// The audit skips only on an explicit, lowercase deps=false, on any event.
+#[test]
+fn ci_result_allows_the_audit_skip_only_on_deps_false() {
+    let skipped = needs(&[("audit", "skipped")]);
+    let cases = [
+        ("a push", "push", "false", true),
+        (
+            "a pull request with no dependency input",
+            "pull_request",
+            "false",
+            true,
+        ),
+        ("deps=true", "pull_request", "true", false),
+        ("no decision", "pull_request", "", false),
+        ("FALSE", "push", "FALSE", false),
+    ];
+    for (name, event, deps, passes) in cases {
+        assert_eq!(result(&skipped, event, "true", deps), passes, "{name}");
+    }
+    let failed = needs(&[("audit", "failure")]);
+    assert!(
+        !result(&failed, "pull_request", "true", "true"),
+        "a failed audit"
+    );
 }
 
 // --- the wiring --------------------------------------------------------------------------------
@@ -464,6 +495,26 @@ fn wiring_problems(ci_text: &str, integration_text: &str) -> Vec<Problem> {
             }
         }
     }
+    match job(&ci, "audit") {
+        None => problems.push(Problem::at(CI_WORKFLOW, "has no audit job")),
+        Some(audit) => {
+            if text(audit.get("needs")) != "changes" || text(audit.get("if")) != AUDIT_IF {
+                problems.push(Problem::at(
+                    CI_WORKFLOW,
+                    format!("audit does not need changes with if: {AUDIT_IF}"),
+                ));
+            }
+            if !steps(&audit)
+                .iter()
+                .any(|step| text(step.get("run")) == "make rust-deny")
+            {
+                problems.push(Problem::at(
+                    CI_WORKFLOW,
+                    "audit does not run make rust-deny",
+                ));
+            }
+        }
+    }
     for name in CODE_JOBS {
         let Some(gated) = job(&ci, name) else {
             problems.push(Problem::at(CI_WORKFLOW, format!("has no {name} job")));
@@ -526,6 +577,7 @@ fn result_job_problems(ci: &Value) -> Vec<Problem> {
             for (name, expected) in [
                 ("CODE", "${{ needs.changes.outputs.code }}"),
                 ("EVENT", "${{ github.event_name }}"),
+                ("DEPS", "${{ needs.changes.outputs.deps }}"),
             ] {
                 if text(env.and_then(|vars| vars.get(name))) != expected {
                     problems.push(Problem::at(
@@ -638,7 +690,15 @@ fn the_wiring_controls_fail() {
     let repo = meta::repo();
     let ci = repo.read(CI_WORKFLOW);
     let integration = repo.read(INTEGRATION_WORKFLOW);
-    let ci_cases: [(&str, String); 8] = [
+    let ci_cases: [(&str, String); 10] = [
+        (
+            "an audit condition that skips on no decision",
+            ci.replace(AUDIT_IF, "needs.changes.outputs.deps == 'true'"),
+        ),
+        (
+            "ci-result without DEPS",
+            ci.replace("          DEPS: ${{ needs.changes.outputs.deps }}\n", ""),
+        ),
         ("a job condition that skips on no decision", ci.replace(JOB_IF, "needs.changes.outputs.code == 'true'")),
         ("an undeclared output", ci.replace("      deps: ${{ steps.changes.outputs.deps }}\n", "")),
         ("a shallow checkout", ci.replacen("          fetch-depth: 2\n", "", 1)),
