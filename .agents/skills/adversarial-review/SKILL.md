@@ -242,10 +242,10 @@ in `docs/operations.md` that no longer matches the code is a finding.
   `integration.yaml`'s `changes` step), from the merge commit the run checked out, and it fails
   closed: an unknown path, a diff it cannot establish, or a missing or malformed decision runs
   everything; `scripts/ci-result.sh` accepts a skip only on an explicit, lowercase `false`; a push
-  skips nothing. A skip decided anywhere else, a condition that skips on a missing decision, an
-  `integration` job that can be skipped as a whole (a required check read as passing), or a path
-  on its documentation list that code, tests, the image or the integration suite read, is a
-  finding.
+  skips nothing but the advisory `audit`, which the release's own `audit` job runs. A skip
+  decided anywhere else, a condition that skips on a missing decision, an `integration` job that
+  can be skipped as a whole (a required check read as passing), or a path on its documentation
+  list that code, tests, the image or the integration suite read, is a finding.
 
 ### Meta-tests must not pass on nothing
 

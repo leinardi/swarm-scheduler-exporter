@@ -33,6 +33,7 @@ make verify           # rust-build, rust-fmt-check, rust-clippy, rust-test and r
 make rust-run ARGS="--containers --log-level debug"  # run against the local Docker daemon, version-stamped
 make audit-deps       # cargo-deny against the RustSec advisories (network required)
 make rust-deny        # every cargo-deny check: advisories, licences, bans, sources (network required)
+make rust-deny-offline # licences, bans and sources, offline (after cargo fetch --locked), as CI's rust job
 make rust-release-binaries  # the static release binaries in dist/, as the release builds them
 make image-build-test       # the image from those binaries, then its full test suite
 make docker-build     # the container image's default target, which compiles the binary itself

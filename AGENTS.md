@@ -25,7 +25,8 @@ make rust-clippy          # clippy over every target and feature, warnings as er
 make rust-fmt             # cargo fmt --all (rust-fmt-check only checks)
 make rust-run ARGS='--containers --log-level debug'  # run the exporter against the local Docker daemon
 make rust-deny            # cargo-deny: advisories, licences, bans and sources (network required)
-make audit-deps           # cargo-deny advisories only (network required); CI and the cargo-deny hook (on Cargo.toml/Cargo.lock/deny.toml changes) run every check
+make rust-deny-offline    # cargo-deny: licences, bans and sources, offline (after cargo fetch --locked); CI's rust job
+make audit-deps           # cargo-deny advisories only (network required); CI's audit job (on a PR that changes a dependency input) and the cargo-deny hook run every check
 make check                # pre-commit on all files: the authoritative local gate, the same as CI's pre-commit-all
 make check-stage          # pre-commit on the staging area only
 make rust-release-binaries # the static release binaries, dist/swarm-scheduler-exporter-linux-{amd64,arm64} (zig, cargo-zigbuild)
@@ -115,7 +116,7 @@ Three workspace members, listed explicitly in the root `Cargo.toml`, all under t
   `base` stage: `runtime`, the default, whose build stage cross-compiles a static musl binary with
   cargo-zigbuild, and `prebuilt`, which COPYs the release binary from the `dist` build context),
   compose examples and the socket-proxy allowlist.
-- `.github/workflows/` — `ci.yaml` (`pre-commit-all`, `changes`, `rust`, `image`,
+- `.github/workflows/` — `ci.yaml` (`pre-commit-all`, `changes`, `rust`, `image`, `audit`,
   `conventional-commits` and the `ci-result` aggregator; the reviewdog jobs on pull requests),
   `integration.yaml` (the DinD Swarm suite, required by name), `release.yaml` (`guard`,
   `ci-green`, `audit`, `release`; [`docs/internal/release.md`](docs/internal/release.md)),
@@ -224,7 +225,8 @@ The ones to keep in mind while writing code:
   `scripts/ci-changes.sh` (`ci.yaml`'s `changes` job, `integration.yaml`'s `changes` step). It
   fails closed: an unknown path, a diff it cannot establish, or a missing or malformed decision
   runs everything, and `ci-result` accepts a skip only on an explicit `false` from `changes`.
-  Pushes to `master` skip nothing. A path added to its documentation list must be one no build,
+  Pushes to `master` skip nothing but the advisories (`audit`), which the release's own `audit`
+  job and the weekly scan run. A path added to its documentation list must be one no build,
   test, image or integration job reads.
 
 ## Conventions worth knowing
