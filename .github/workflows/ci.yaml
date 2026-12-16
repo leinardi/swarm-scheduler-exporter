@@ -1,8 +1,10 @@
 name: CI
 
 # The authoritative checks run on every pull request and every push to master; the reviewdog jobs
-# only annotate pull requests. ci-result is the one check the branch ruleset requires, and the one the
-# release gates on (require-ci-green), on the push of the exact commit it releases.
+# only annotate pull requests. A pull request that changes only documentation skips the rust and
+# image jobs, as the changes job decides (scripts/ci-changes.sh); a push or a dispatch skips none.
+# ci-result is the one check the branch ruleset requires, and the one the release gates on
+# (require-ci-green), on the push of the exact commit it releases.
 on:
   pull_request:
   push:
@@ -253,12 +255,38 @@ jobs:
           from-ref: ${{ github.event.pull_request.base.sha }}
           to-ref: ${{ github.event.pull_request.head.sha }}
 
+  # Decides which jobs the change can affect, from the commit this run checked out: on a pull
+  # request, the merge commit GitHub made against its base (both parents fetched: fetch-depth 2),
+  # never the pull request's current state, so a re-run decides as the first run did. The script
+  # is the one writer of code and deps, and writes only the lowercase true or false; anything it
+  # cannot judge runs every job. integration.yaml decides the same way inside its one job.
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.changes.outputs.code }}
+      deps: ${{ steps.changes.outputs.deps }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Decide which jobs the change can affect
+        id: changes
+        run: scripts/ci-changes.sh "${GITHUB_EVENT_NAME}" "${GITHUB_OUTPUT}"
+
   # The Rust workspace: the same workspace-wide commands as make verify-rust and the pre-commit hooks,
   # plus cargo-deny (advisories, licences, bans and sources; the advisory database needs the
   # network), at the release the release's audit runs. The toolchain matches rust-toolchain.toml.
   # The tests include the meta crate's. The cache is saved only on master, the one ref whose caches
-  # every pull request can restore, under shared-key ci, which pre-commit-all restores too.
+  # every pull request can restore, under shared-key ci, which pre-commit-all restores too. Skipped
+  # only on a pull request the changes job decided, with an explicit false, cannot affect it.
   rust:
+    needs: changes
+    if: github.event_name != 'pull_request' || needs.changes.outputs.code != 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -322,11 +350,14 @@ jobs:
   # the short smoke tier of the same script (docs/internal/release.md, "What CI proves").
   #
   # Never skipped on a push or a dispatch: release.yaml gates on ci-result of the exact commit it
-  # releases, and only this job on that commit proves its packaging. The prebuilt target never
-  # touches dhi.io/rust, but its base, dhi.io/static, needs a dhi.io login. A pull request from a
-  # fork gets no secret: there the job says so in a notice and checks nothing, and the push to master
-  # after the merge runs it in full. Anywhere else a missing secret fails the job.
+  # releases, and only this job on that commit proves its packaging. A pull request that changes
+  # only documentation skips it, with an explicit false from the changes job. The prebuilt target
+  # never touches dhi.io/rust, but its base, dhi.io/static, needs a dhi.io login. A pull request
+  # from a fork gets no secret: there the job says so in a notice and checks nothing, and the push
+  # to master after the merge runs it in full. Anywhere else a missing secret fails the job.
   image:
+    needs: changes
+    if: github.event_name != 'pull_request' || needs.changes.outputs.code != 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -451,42 +482,32 @@ jobs:
           make image-build-test "${stamps[@]}" IMAGE_PLATFORM=linux/arm64 IMAGE_TEST_TIER=reduced
 
   # The one check that stands for the rest, for the branch ruleset to require and for release.yaml
-  # to gate on: GitHub counts a skipped required job as passing, so this job runs always and decides. On a pull request every needed job must succeed; on a push
-  # or a dispatch the pull-request-only conventional-commits job is skipped and the others must
-  # succeed. The reviewdog jobs only annotate pull requests and are not needed: pre-commit-all is
-  # the gate they annotate for.
+  # to gate on: GitHub counts a skipped required job as passing, so this job runs always and
+  # decides, through scripts/ci-result.sh (meta/tests/ci_gates.rs). Every needed job must succeed,
+  # changes included, except two skips: the pull-request-only conventional-commits off a pull
+  # request, and rust and image on a pull request the changes job decided, exactly code=false, they
+  # cannot be affected by. The reviewdog jobs only annotate pull requests and are not needed:
+  # pre-commit-all is the gate they annotate for.
   ci-result:
     if: always()
     needs:
       - pre-commit-all
       - conventional-commits
+      - changes
       - rust
       - image
     runs-on: ubuntu-latest
     timeout-minutes: 5
 
     steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
       - name: Check the needed jobs
         env:
           NEEDS: ${{ toJSON(needs) }}
           EVENT: ${{ github.event_name }}
-        run: |
-          set -euo pipefail
-          failed="$(jq -r --arg event "${EVENT}" '
-            to_entries[]
-            | select(.value.result != "success")
-            | select(
-                (
-                  $event != "pull_request"
-                  and .key == "conventional-commits"
-                  and .value.result == "skipped"
-                ) | not
-              )
-            | "\(.key): \(.value.result)"
-          ' <<<"${NEEDS}")"
-          if [[ -n "${failed}" ]]; then
-            echo "::error::Needed jobs did not succeed:"
-            echo "${failed}"
-            exit 1
-          fi
-          echo "Every needed job succeeded."
+          CODE: ${{ needs.changes.outputs.code }}
+        run: scripts/ci-result.sh
