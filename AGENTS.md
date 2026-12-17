@@ -127,9 +127,11 @@ Three workspace members, listed explicitly in the root `Cargo.toml`, all under t
 - `docs/` — the user-facing reference the README links to (`metrics.md`, `configuration.md`,
   `deployment.md`, `operations.md`, `alerts.md`, `migration.md`), and `internal/release.md`: how a release
   is cut and recovered, and what CI proves for it.
-- `scripts/` — the licence-header check, `image-test.sh` (the image tests in three tiers: CI's full
-  amd64 and reduced arm64 suites, and the release's smoke test), the make-common bootstrap and the
-  Claude Code `rustfmt` hook (`scripts/hooks/rustfmt-on-edit.sh`, wired in `.claude/settings.json`).
+- `.license-headers.conf` — which files carry the licence header and its text, for make-common's
+  `check-license-headers` hook.
+- `scripts/` — `image-test.sh` (the image tests in three tiers: CI's full amd64 and reduced arm64
+  suites, and the release's smoke test), the make-common bootstrap and the Claude Code `rustfmt` hook
+  (`scripts/hooks/rustfmt-on-edit.sh`, wired in `.claude/settings.json`).
 
 ### Shared code: rust-common
 
@@ -253,8 +255,9 @@ The ones to keep in mind while writing code:
 ## Licence headers
 
 Every Rust and shell source, Dockerfile, Makefile and repo-local `.mk` snippet carries the MIT
-header, with the year of the file's first commit (`scripts/check-license-headers.sh`, the
-`check-license-headers` hook). The make-common files are exempt: they carry make-common's own.
+header, with the year of the file's first commit (`.license-headers.conf`, read by
+make-common's `check-license-headers` hook). The make-common files are exempt: they carry
+make-common's own.
 
 ## Validation matrix
 
@@ -270,7 +273,7 @@ Run before considering an edit done. `make check` applies to every row.
 | `.github/workflows/**`, `.github/dependabot.yml` | `pre-commit run actionlint --all-files`, `cargo test -p meta --test toolchain --test dockerfiles --test ci_gates --test release`; reason through each trigger the workflow has (pull request, fork pull request, push, dispatch, schedule); for `release.yaml`, keep `docs/internal/release.md` in step and dispatch a dry run once CI passed on the commit; for `ci.yaml`'s `image` job, keep `docs/internal/release.md#what-ci-proves` true |
 | `.pre-commit-config.yaml`, `Makefile`, `.mk/**` | `cargo test -p meta --test toolchain`, `make help` |
 | `.github/ci-changes.rules` | `cargo test -p meta --test ci_gates`; keep the skip invariant above and `docs/internal/release.md#required-checks` true |
-| `scripts/check-license-headers.sh` | `pre-commit run check-license-headers --all-files` |
+| `.license-headers.conf` | `pre-commit run check-license-headers --all-files --verbose` |
 | `meta/**` | `cargo test -p meta` |
 | `**/*.md` | `pre-commit run lychee markdownlint-cli2 --files <file>`; prose wraps at 100 columns |
 

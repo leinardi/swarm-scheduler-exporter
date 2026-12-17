@@ -16,7 +16,6 @@
       "Bash(make verify)",
       "Bash(pre-commit run *)",
       "Bash(rustfmt *)",
-      "Bash(scripts/check-*.sh)",
       "Bash(scripts/image-test.sh *)",
       "mcp__serena__find_referencing_symbols",
       "mcp__serena__find_symbol",
