@@ -9,3 +9,5 @@ they are public on GitHub like everything else here, so nothing secret belongs i
   [Go 1.x release notes](history/go-releases.md).
 - [`restructure/`](restructure/): the record of the documentation restructure: the report, the
   approved plan, the content mappings and their review receipts.
+
+<!-- Throwaway change to check the documentation-only CI skip; never merged. -->
