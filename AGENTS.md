@@ -25,7 +25,8 @@ make rust-clippy          # clippy over every target and feature, warnings as er
 make rust-fmt             # cargo fmt --all (rust-fmt-check only checks)
 make rust-run ARGS='--containers --log-level debug'  # run the exporter against the local Docker daemon
 make rust-deny            # cargo-deny: advisories, licences, bans and sources (network required)
-make audit-deps           # cargo-deny advisories only (network required); CI and the cargo-deny hook (on Cargo.toml/Cargo.lock/deny.toml changes) run every check
+make rust-deny-offline    # cargo-deny: licences, bans and sources, offline (after cargo fetch --locked); CI's rust job
+make audit-deps           # cargo-deny advisories only (network required); CI's audit job (on a PR that changes a dependency input) and the cargo-deny hook run every check
 make check                # pre-commit on all files: the authoritative local gate, the same as CI's pre-commit-all
 make check-stage          # pre-commit on the staging area only
 make rust-release-binaries # the static release binaries, dist/swarm-scheduler-exporter-linux-{amd64,arm64} (zig, cargo-zigbuild)
@@ -39,8 +40,10 @@ The meta-tests (`meta/tests/`, `cargo test -p meta`) check the repository rather
 and need no Docker: the toolchain pins and Trivy never pinned (`toolchain.rs`), the Dockerfile's
 frontend, its five stages and their tag-pinned bases (`dockerfiles.rs`), the Docker SDK boundary
 (`docker_boundary.rs`), the workspace lints (`workspace_lints.rs`), the rust-common pins
-(`rust_common_pins.rs`), and one package per crate at rust-common's boundary, taken through its
-re-export (`rust_common_boundary.rs`).
+(`rust_common_pins.rs`), one package per crate at rust-common's boundary, taken through its
+re-export (`rust_common_boundary.rs`), and which CI jobs a change may skip (`ci_gates.rs`: the
+`scripts/ci-changes.sh` decision on scratch merge commits, `scripts/ci-result.sh`, and the
+workflow wiring between them).
 
 Integration tests (a throwaway DinD Swarm on your Docker daemon, privileged containers required; see
 [`CONTRIBUTING.md`](CONTRIBUTING.md#integration-tests)):
@@ -113,11 +116,11 @@ Three workspace members, listed explicitly in the root `Cargo.toml`, all under t
   `base` stage: `runtime`, the default, whose build stage cross-compiles a static musl binary with
   cargo-zigbuild, and `prebuilt`, which COPYs the release binary from the `dist` build context),
   compose examples and the socket-proxy allowlist.
-- `.github/workflows/` — `ci.yaml` (`pre-commit-all`, `rust`, `image`, `conventional-commits` and
-  the `ci-result` aggregator; the reviewdog jobs on pull requests), `integration.yaml` (the DinD
-  Swarm suite, required by name), `release.yaml` (`guard`, `ci-green`, `audit`, `release`;
-  [`docs/internal/release.md`](docs/internal/release.md)), `scheduled-scan.yaml` and
-  `pre-commit-warmup.yaml`. Shared steps come from
+- `.github/workflows/` — `ci.yaml` (`pre-commit-all`, `changes`, `rust`, `image`, `audit`,
+  `conventional-commits` and the `ci-result` aggregator; the reviewdog jobs on pull requests),
+  `integration.yaml` (the DinD Swarm suite, required by name), `release.yaml` (`guard`,
+  `ci-green`, `audit`, `release`; [`docs/internal/release.md`](docs/internal/release.md)),
+  `scheduled-scan.yaml` and `pre-commit-warmup.yaml`. Shared steps come from
   [gh-composite-actions](https://github.com/leinardi/gh-composite-actions), pinned by SHA.
   `.trivyignore.yaml` holds the scans' accepted findings.
 - `docs/` — the user-facing reference the README links to (`metrics.md`, `configuration.md`,
@@ -217,6 +220,14 @@ The ones to keep in mind while writing code:
   each.
 - **Health means published data.** The health snapshot is evaluated at scrape time; nothing marks
   health from the poller itself.
+- **No gate passes on nothing, and only `changes` decides a skip.** A CI job may be skipped only
+  when the changed paths of the checked-out merge commit cannot affect it, as decided by
+  `scripts/ci-changes.sh` (`ci.yaml`'s `changes` job, `integration.yaml`'s `changes` step). It
+  fails closed: an unknown path, a diff it cannot establish, or a missing or malformed decision
+  runs everything, and `ci-result` accepts a skip only on an explicit `false` from `changes`.
+  Pushes to `master` skip nothing but the advisories (`audit`), which the release's own `audit`
+  job and the weekly scan run. A path added to its documentation list must be one no build,
+  test, image or integration job reads.
 
 ## Conventions worth knowing
 
@@ -256,6 +267,7 @@ Run before considering an edit done. `make check` applies to every row.
 | `.trivyignore.yaml` | every entry scoped to paths or purls, with a statement and an `expired_at`; scan the prebuilt image with the latest Trivy as `trivy-gate` runs it (`--ignore-unfixed --severity HIGH,CRITICAL --ignorefile .trivyignore.yaml`) |
 | `.github/workflows/**`, `.github/dependabot.yml` | `pre-commit run actionlint --all-files`, `cargo test -p meta --test toolchain --test dockerfiles`; reason through each trigger the workflow has (pull request, fork pull request, push, dispatch, schedule); for `release.yaml`, keep `docs/internal/release.md` in step and dispatch a dry run once CI passed on the commit; for `ci.yaml`'s `image` job, keep `docs/internal/release.md#what-ci-proves` true |
 | `.pre-commit-config.yaml`, `Makefile`, `.mk/**` | `cargo test -p meta --test toolchain`, `make help` |
+| `scripts/ci-changes.sh`, `scripts/ci-result.sh` | `cargo test -p meta --test ci_gates`; `pre-commit run shellcheck --files <file>`; keep the skip invariant above and `docs/internal/release.md#required-checks` true |
 | `scripts/check-license-headers.sh` | `pre-commit run check-license-headers --all-files` |
 | `meta/**` | `cargo test -p meta` |
 | `**/*.md` | `pre-commit run lychee markdownlint-cli2 --files <file>`; prose wraps at 100 columns |

@@ -177,6 +177,58 @@ rust-release-dist: ## Build the release binaries, then write dist/checksums.txt 
 	$(MAKE) --no-print-directory rust-release-binaries
 	$(MAKE) --no-print-directory rust-release-checksums
 
+# Native macOS builds, opt-in. cargo-zigbuild cross-links Linux only, and Apple's linker is the one
+# the platform supports, so a macOS binary is built on a macOS host: plain cargo with the toolchain
+# rust-toolchain.toml pins (its targets list the Apple ones) and Apple's ld. The same remaps
+# (RUST_RELEASE_RUSTFLAGS) and stamps (RUST_VERSION_ENV) as the static builds, RUSTFLAGS set and
+# not inherited for the same reason; ZERO_AR_DATE=1 makes ld64 write 0 for the object-file
+# modification times its debug map records, the one clock value a Mach-O link otherwise carries.
+# Each binary lands in RUST_RELEASE_DIR under its release asset's name, <bin>-darwin-<arch>, so a
+# consumer adds darwin/<arch> to RUST_RELEASE_SHIPPED_PLATFORMS to checksum it with the others.
+# Empty by default: rust-release-darwin-binaries then refuses, and nothing else changes. Off a
+# macOS host it refuses before building. The snippets need GNU make 4; macOS ships 3.81, so run it
+# with Homebrew's gmake (brew install make).
+RUST_RELEASE_DARWIN_PLATFORMS ?=
+RUST_RELEASE_TRIPLE_darwin_arm64 ?= aarch64-apple-darwin
+RUST_RELEASE_TRIPLE_darwin_amd64 ?= x86_64-apple-darwin
+
+# The entries that are not darwin/<arch>.
+_rust_release_darwin_bad = $(filter-out darwin/%,$(RUST_RELEASE_DARWIN_PLATFORMS))
+
+# The native build of every binary for one Apple target: $(call rust_native_build,<Rust target>).
+rust_native_build = RUSTFLAGS="$(RUST_RELEASE_RUSTFLAGS)" ZERO_AR_DATE=1 $(RUST_VERSION_ENV) \
+  $(CARGO) build --release --locked --target $(1) $(addprefix --bin ,$(RUST_RELEASE_BINS))
+
+# One macOS platform: the build, then a copy per binary.
+define _RUST_RELEASE_DARWIN_BINARY
+	$(call rust_native_build,"$(call rust_release_triple,$(1))")
+$(foreach bin,$(RUST_RELEASE_BINS),$(call _RUST_RELEASE_COPY,$(1),$(bin)))
+endef
+
+# The refusals, the one prerequisite of rust-release-darwin-binaries, whose recipe then starts the
+# build in its own make run: make expands a recipe only when it runs it, and a prerequisite listed
+# beside the check could start alongside it under make -j, so nothing that asks cargo (the remaps
+# read cargo metadata, RUST_RELEASE_PREREQS may build) runs before a wrong host or list is refused.
+.PHONY: rust-release-darwin-check
+rust-release-darwin-check: ## Fail unless RUST_RELEASE_DARWIN_PLATFORMS lists only darwin/<arch> platforms and the host is macOS
+	@test -n "$(strip $(RUST_RELEASE_DARWIN_PLATFORMS))" || { echo "RUST_RELEASE_DARWIN_PLATFORMS is empty; list the darwin/<arch> platforms to build" >&2; exit 1; }
+	@test -z "$(strip $(_rust_release_darwin_bad))" || { echo "RUST_RELEASE_DARWIN_PLATFORMS: not darwin/<arch>: $(strip $(_rust_release_darwin_bad))" >&2; exit 1; }
+	@if [ "$$(uname -s)" != Darwin ]; then echo "rust-release-darwin-binaries builds natively and needs a macOS host (this is $$(uname -s))" >&2; exit 1; fi
+
+.PHONY: rust-release-darwin-binaries
+rust-release-darwin-binaries: rust-release-darwin-check ## Build the native macOS release binaries (RUST_RELEASE_BINS) for RUST_RELEASE_DARWIN_PLATFORMS into dist/ (macOS host only)
+	$(MAKE) --no-print-directory rust-release-darwin-build \
+	  RUST_RELEASE_DARWIN_PLATFORMS="$(RUST_RELEASE_DARWIN_PLATFORMS)" RUST_RELEASE_BINS="$(RUST_RELEASE_BINS)" \
+	  RUST_RELEASE_DIR="$(RUST_RELEASE_DIR)" RUST_RELEASE_PREREQS="$(RUST_RELEASE_PREREQS)"
+
+# The build itself, after RUST_RELEASE_PREREQS; run it through rust-release-darwin-binaries. A new
+# make run does not inherit target-specific variables, so the parent passes the ones the build
+# reads, and the check runs again here: a build that lost its list refuses rather than build nothing.
+.PHONY: rust-release-darwin-build
+rust-release-darwin-build: rust-release-darwin-check $(RUST_RELEASE_PREREQS)
+	mkdir -p "$(RUST_RELEASE_DIR)"
+	$(foreach platform,$(RUST_RELEASE_DARWIN_PLATFORMS),$(call _RUST_RELEASE_DARWIN_BINARY,$(platform)))
+
 # Installs the pinned zig and cargo-zigbuild for the build host into RUST_RELEASE_TOOLS_DIR, each
 # archive checked against its sha256 above before it is unpacked, for a local build (CI uses
 # setup-zigbuild); put $(RUST_RELEASE_TOOLS_DIR)/bin on PATH afterwards. The directory must not

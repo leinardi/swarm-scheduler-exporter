@@ -33,6 +33,7 @@ make verify           # rust-build, rust-fmt-check, rust-clippy, rust-test and r
 make rust-run ARGS="--containers --log-level debug"  # run against the local Docker daemon, version-stamped
 make audit-deps       # cargo-deny against the RustSec advisories (network required)
 make rust-deny        # every cargo-deny check: advisories, licences, bans, sources (network required)
+make rust-deny-offline # licences, bans and sources, offline (after cargo fetch --locked), as CI's rust job
 make rust-release-binaries  # the static release binaries in dist/, as the release builds them
 make image-build-test       # the image from those binaries, then its full test suite
 make docker-build     # the container image's default target, which compiles the binary itself
@@ -55,8 +56,9 @@ over a dedicated bridge network. The harness is the `testenv` crate, with the Do
 a runner of its own (`harness = false`): one cluster for the whole run, the tests one after another,
 since they share the cluster and several of them disrupt its nodes. A plain `cargo test` never
 builds it, because the target requires the `integration` feature; that is what keeps the ordinary
-test run free of Docker. The same suite runs on every pull request
-(`.github/workflows/integration.yaml`).
+test run free of Docker. The same suite runs on every pull request that changes more than
+documentation (`.github/workflows/integration.yaml`); a documentation-only pull request skips it,
+and CI's `rust` and `image` jobs, as `scripts/ci-changes.sh` decides.
 
 A new test is a function in one of the modules under `testenv/tests/integration`, registered by
 name in the `TESTS` table of `main.rs`; the names keep the `TestArea_Behaviour` form, so a `RUN`

@@ -233,9 +233,14 @@ being released:
   the release's own SHA, on `master`, and its `ci-result` job must have passed on the run's newest
   attempt.
 - **The code was tested on that commit.** `ci-result` needs the `rust` job (rustfmt, clippy, the
-  tests, the docs and cargo-deny) and `pre-commit-all` (every hook on every file).
+  tests, the docs and cargo-deny's licences, bans and sources, offline) and `pre-commit-all`
+  (every hook on every file). The RustSec advisories are not part of the push run: CI's `audit`
+  job runs them only on a pull request that changes an input of `make rust-deny`, so the release's
+  own `audit` job (below) is what checks them for the commit being released, and
+  `scheduled-scan.yaml` checks `master` every week.
 - **The packaging was tested on that commit.** `ci-result` needs the `image` job, which runs on
-  every pull request and every push, with no path filter. It builds the static binaries with
+  every push and every pull request that changes more than documentation (the `changes` job,
+  `scripts/ci-changes.sh`; a push never skips it). It builds the static binaries with
   `make rust-release-binaries`, the release's own make target, then the `prebuilt` image target
   from them for both platforms:
   - **linux/amd64, the full suite** (`scripts/image-test.sh --tier full`): the image is the
@@ -252,10 +257,10 @@ being released:
     config, the container starting and serving its stamps included.
 
   The exporter against a real Swarm is `integration.yaml`'s job, not this one: it runs the
-  integration suite against the release-profile glibc binary on every pull request and every push to
-  `master`, and the ruleset requires it on pull requests. `ci-result` cannot need a job of another
-  workflow, so `ci-green` reads that push run's `integration` job separately
-  ([Required checks](#required-checks)).
+  integration suite against the release-profile glibc binary on every push to `master` and every
+  pull request that changes more than documentation, and the ruleset requires it on pull
+  requests. `ci-result` cannot need a job of another workflow, so `ci-green` reads that push
+  run's `integration` job separately ([Required checks](#required-checks)).
 - **The same build.** CI and the release build the binaries with the same make target, toolchain,
   zig and cargo-zigbuild (one value each, `meta/tests/toolchain.rs`), and the image from the same
   Dockerfile target and build context shape. The build arguments differ only in the stamps.
@@ -490,14 +495,22 @@ check for that. The rulesets are managed as code in
 
 The checks to require are `ci-result` and `integration`, set there as
 `default_branch_required_checks = ["ci-result", "integration"]`. `ci-result` needs every other job
-of `ci.yaml` (`pre-commit-all`, `conventional-commits`, `rust` and `image`) and fails
-unless each one succeeded; `conventional-commits` alone may be skipped, off pull requests. A new
+of `ci.yaml` (`pre-commit-all`, `conventional-commits`, `changes`, `rust`, `image` and `audit`)
+and fails unless each one succeeded, with three exceptions: `conventional-commits` may be skipped
+off pull requests, `rust` and `image` on a pull request whose `changes` job decided, exactly
+`code=false`, that it changes only documentation, and `audit` wherever `changes` decided exactly
+`deps=false`: a push, or a pull request that changes no input of `make rust-deny`
+(`scripts/ci-result.sh`). A new
 `ci.yaml` job therefore becomes required by joining `ci-result`'s `needs`, not the ruleset, and
 GitHub counting a skipped required job as passing is why the jobs themselves are not listed.
 `integration` runs in its own workflow, which `ci-result` cannot need, so it is required by name.
 The reviewdog annotation jobs (`actionlint`, `pre-commit-hooks`, `markdownlint`, `shellcheck`,
-`yamllint`) stay optional: they duplicate `pre-commit-all` as inline comments. None of these
-workflows uses path filters, so every required check reports on every pull request.
+`yamllint`) stay optional: they duplicate `pre-commit-all` as inline comments. Neither workflow
+uses path filters, so both required checks report on every pull request: a documentation-only
+pull request skips jobs inside `ci.yaml`, which `ci-result` judges, and the steps of the
+`integration` job, which always runs and reports, with a notice that the suite was skipped. The
+decision comes from the merge commit the run checked out, fails closed, and is the same
+`scripts/ci-changes.sh` in both workflows (`meta/tests/ci_gates.rs`).
 
 The release does not depend on the rule: it reads `ci-result` of the commit's `ci.yaml` push run
 and `integration` of its `integration.yaml` push run itself (`require-ci-green`, once for each).
