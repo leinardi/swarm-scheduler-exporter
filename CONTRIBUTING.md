@@ -18,6 +18,7 @@
 - [ShellCheck](https://github.com/koalaman/shellcheck) on `PATH`, at the `shellcheck-py` rev's
   release in `.pre-commit-config.yaml` (CI installs it with gh-composite-actions'
   `setup-shellcheck`), for the Dockerfile hook below
+- [`jq`](https://jqlang.org/), for the meta-test that runs the release workflow's assembling step
 - [`pre-commit`](https://pre-commit.com/): install the hooks once with `make pre-commit-install`. It
   installs both the `pre-commit` and the `commit-msg` hooks, so commit messages are checked when you
   commit, not when the release runs.

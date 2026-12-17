@@ -12,7 +12,7 @@ every row. Most common:
 - `scripts/image-test.sh`, the Makefile's `RUST_RELEASE_*` settings: the same image runs; keep
   `docs/internal/release.md#what-ci-proves` true.
 - `.github/**`: `pre-commit run actionlint --all-files`,
-  `cargo test -p meta --test toolchain --test dockerfiles`.
+  `cargo test -p meta --test toolchain --test dockerfiles --test ci_gates --test release`.
 - `meta/**`: `cargo test -p meta`.
 - `**/*.md`: `pre-commit run lychee markdownlint-cli2 --files <file>`; prose wraps at 100 columns.
 - New file: MIT license header with the year of first commit (`scripts/check-license-headers.sh`).

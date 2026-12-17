@@ -469,6 +469,10 @@ jobs:
         with:
           zig-version: 0.17.0
           cargo-zigbuild-version: 0.24.0
+          # Written out, not the action's defaults: a bump of the action cannot move them, and
+          # meta/tests/toolchain.rs holds them to the Makefile's x86_64 pins.
+          zig-sha256: 1cbe9df9f27e6b78d14ccbca43b6703a404ef79ef1c463de901d7f088d4e2026
+          cargo-zigbuild-sha256: 52be2cb85ad3875682564a29bac1832b2ab3db68b1c504765c92d5249cc9b96f
 
       # The release's stamps, in the release's format: a version, the commit's first seven
       # characters and its commit date.
