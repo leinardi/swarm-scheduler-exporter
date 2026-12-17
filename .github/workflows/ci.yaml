@@ -345,9 +345,10 @@ jobs:
   # cargo-deny with every check, the RustSec advisories included (the database needs the network),
   # as the release's audit job and the weekly scan run it, on a pull request that changes an input
   # of make rust-deny (scripts/ci-changes.sh: the manifests, the lock file, deny.toml, the make
-  # targets, the toolchain, this workflow); Dependabot's cargo pull requests qualify. A push skips
-  # it: the release audits the commit it releases, and scheduled-scan.yaml audits master weekly, so a
-  # new advisory does not turn master red. Skipped only on an explicit deps=false.
+  # targets and the make-common bootstrap, the toolchain, this workflow) or a path the script does
+  # not know; Dependabot's cargo pull requests qualify. A push skips it: the release audits the
+  # commit it releases, and scheduled-scan.yaml audits master weekly, so a new advisory does not
+  # turn master red. Skipped only on an explicit deps=false.
   audit:
     needs: changes
     if: needs.changes.outputs.deps != 'false'

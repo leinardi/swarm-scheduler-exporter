@@ -112,7 +112,7 @@ type Case = (&'static str, Box<dyn FnOnce(&ScratchRepo)>, String);
 #[test]
 fn a_pull_request_skips_only_what_it_cannot_affect() {
     let base = ["src/lib.rs", "docs/a.md", "Cargo.toml", "crate/Cargo.toml"];
-    let cases: [Case; 10] = [
+    let cases: [Case; 12] = [
         (
             "documentation only",
             Box::new(|repo: &ScratchRepo| {
@@ -168,8 +168,23 @@ fn a_pull_request_skips_only_what_it_cannot_affect() {
             decided(true, true),
         ),
         (
-            "a path the script does not know",
+            "a path the script does not know, which runs every check",
             Box::new(|repo: &ScratchRepo| repo.write("unknown/file", "new\n")),
+            decided(true, true),
+        ),
+        (
+            "the make-common bootstrap, which make runs before rust-deny exists",
+            Box::new(|repo: &ScratchRepo| repo.write("scripts/bootstrap-mk-common.sh", "new\n")),
+            decided(true, true),
+        ),
+        (
+            "known code that is no input of make rust-deny",
+            Box::new(|repo: &ScratchRepo| {
+                repo.write("scripts/image-test.sh", "new\n");
+                repo.write("deployments/docker/Dockerfile", "new\n");
+                repo.write(".github/workflows/integration.yaml", "new\n");
+                repo.write("testenv/src/lib.rs", "new\n");
+            }),
             decided(true, false),
         ),
     ];
@@ -690,7 +705,15 @@ fn the_wiring_controls_fail() {
     let repo = meta::repo();
     let ci = repo.read(CI_WORKFLOW);
     let integration = repo.read(INTEGRATION_WORKFLOW);
-    let ci_cases: [(&str, String); 10] = [
+    let ci_cases: [(&str, String); 12] = [
+        (
+            "an audit that runs no advisories",
+            ci.replace("        run: make rust-deny\n", "        run: make rust-deny-offline\n"),
+        ),
+        (
+            "a changes job that does not run the decision",
+            ci.replacen(CHANGES_RUN, "true", 1),
+        ),
         (
             "an audit condition that skips on no decision",
             ci.replace(AUDIT_IF, "needs.changes.outputs.deps == 'true'"),
@@ -733,7 +756,11 @@ fn the_wiring_controls_fail() {
             "{name}"
         );
     }
-    let integration_cases: [(&str, String); 3] = [
+    let integration_cases: [(&str, String); 4] = [
+        (
+            "a changes step that does not run the decision",
+            integration.replacen(CHANGES_RUN, "true", 1),
+        ),
         (
             "a suite step that skips on no decision",
             integration.replacen(SUITE_IF, "steps.changes.outputs.code == 'true'", 1),

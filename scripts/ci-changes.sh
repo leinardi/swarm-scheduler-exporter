@@ -34,8 +34,9 @@
 # code=false: every changed path is documentation, which no build, test, image or integration job
 #   reads (the Docs workflow builds the site's own files).
 # deps=true: a pull request changed an input of make rust-deny (the dependency graph,
-#   cargo-deny's configuration, the make targets and their arguments, the toolchain that resolves
-#   the graph), so the audit job runs the advisories; any other run decides deps=false.
+#   cargo-deny's configuration, the make targets and their arguments, the make-common bootstrap
+#   that fetches them, the toolchain that resolves the graph) or a path this script does not know,
+#   so the audit job runs the advisories; any other run decides deps=false.
 #
 # The paths are those of the commit the run checked out: on a pull_request run, the merge commit
 # GitHub made (GITHUB_SHA, fixed for the run and its re-runs) against its first parent, the base,
@@ -101,10 +102,20 @@ while IFS= read -r -d '' path; do
 	docs/* | *.md | .agents/* | .serena/* | LICENSE | .coderabbit.yaml | zensical.toml | overrides/* | tools/docs/*) ;;
 	*) code=true ;;
 	esac
+	# The inputs of make rust-deny first (a member's Cargo.toml before its directory, the bootstrap
+	# before scripts/, ci.yaml before .github/); then the paths known to be no input of it; and
+	# anything else, a path this script does not know, runs the audit too.
 	case "${path}" in
-	Cargo.lock | Cargo.toml | */Cargo.toml | deny.toml | Makefile | .mk/* | .cargo/* | rust-toolchain.toml | .github/workflows/ci.yaml)
+	Cargo.lock | Cargo.toml | */Cargo.toml | deny.toml | Makefile | .mk/* | .cargo/* | rust-toolchain.toml | \
+		scripts/bootstrap-mk-common.sh | .github/workflows/ci.yaml)
 		deps=true
 		;;
+	docs/* | *.md | .agents/* | .serena/* | LICENSE | .coderabbit.yaml | zensical.toml | overrides/* | tools/docs/*) ;;
+	src/* | tests/* | testenv/* | meta/* | scripts/* | deployments/* | .github/* | .claude/* | .idea/*) ;;
+	.pre-commit-config.yaml | clippy.toml | rustfmt.toml | droast.toml | .trivyignore.yaml | .dclintrc) ;;
+	.editorconfig | .gitattributes | .gitignore | .markdownlint-cli2.yaml | .prettierignore | .prettierrc.json) ;;
+	.yamllint.yaml | checkmake.ini) ;;
+	*) deps=true ;;
 	esac
 done <"${list}"
 
