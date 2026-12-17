@@ -45,15 +45,27 @@ here are immutable, so the order of the release job is the safety property:
   a skip decided anywhere but by `ci-changes` with `.github/ci-changes.rules`, a skip condition that
   runs nothing on a missing or malformed decision, or a path under a `none` rule that code or tests
   read.
-- The `audit` job (cargo-deny) runs alongside the release job's build; `require-job-success`
-  waits for it before the first step that publishes. A publishing step moved above that wait, or
-  the wait made conditional, is a finding.
-- The image is built once, from the binaries the release built (or the published ones
+- The binaries are compiled only in the `build` job, with `contents: read`, no `release`
+  environment, no secret and no registry login, and a cache only that job writes. The `release` job
+  compiles nothing (no cargo, zig, npm or make, no image target but `prebuilt`) and restores no
+  Actions cache, since any job on `master` can write one: `setup-qemu-action` and
+  `setup-buildx-action` restore one unless `cache-image` and `cache-binary` are `false`.
+  Anything that gives the first access, or the second a build, is critical
+  (`meta/tests/release.rs`).
+- The `release` job takes a built binary only from a `build` that succeeded, by the attempt that
+  built it and the sha256 it recorded, and only for a platform `release-mode` asks to rebuild: a
+  published binary wins. Its condition names no result of `build`, so a recovery that rebuilds
+  nothing survives a failed one. Every job after the skippable `dependabot` job writes out its
+  condition, since the implicit `success()` is false on a dispatch.
+- The `audit` job (cargo-deny) runs alongside the `build` job; `require-job-success` waits for it
+  before the last look at the remote's tags and the first step that publishes. A publishing step or
+  the tag gate moved above that wait, or the wait made conditional, is a finding.
+- The image is built once, from the binaries the `build` job built (or the published ones
   `release-mode` verified), into the job-local registry, smoke-tested, and only the digest that was
-  scanned is copied to GHCR (`skopeo copy --all --preserve-digests`), checked by hashing what GHCR serves,
-  attested and signed, and only then tagged `:<version>`. A second image build, a scan of
-  anything but the published digest, a copy that can change the digest (the build forces gzip
-  layers for this reason), or a version tag added before attest and sign is a finding.
+  scanned is copied to GHCR (`skopeo copy --all --preserve-digests`), checked by hashing what GHCR
+  serves, attested and signed, and only then tagged `:<version>`. A second image build, a scan of
+  anything but the published digest, a copy that can change the digest (the build forces gzip layers
+  for this reason), or a version tag added before attest and sign is a finding.
 - A reused image is verified by attestation and signature, never by comparing a rebuilt index.
 - The scan is `trivy-gate`, at the latest Trivy (never pinned), failing on fixable `HIGH` and
   `CRITICAL` findings (`--ignore-unfixed` by design). Exceptions live only in `.trivyignore.yaml`,

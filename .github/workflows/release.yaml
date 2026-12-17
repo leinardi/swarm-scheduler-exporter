@@ -1,10 +1,10 @@
 name: Release swarm-scheduler-exporter
 
 # One dispatch resolves the version, checks that CI passed on the commit, audits the dependencies,
-# decides the release mode per binary and platform, builds the static binaries once and the image
-# from exactly those binaries (the Dockerfile's prebuilt target), smoke-tests and scans that image,
-# tags, publishes the image and the GitHub release with the binaries, and moves the `latest`
-# pointers.
+# builds the static binaries once in a job that can write nothing and holds no secret, decides the
+# release mode per binary and platform, builds the image from exactly those binaries (the
+# Dockerfile's prebuilt target), smoke-tests and scans that image, tags, publishes the image and the
+# GitHub release with the binaries, and moves the `latest` pointers.
 #
 # The order of the release job is deliberate: everything that can fail does so before the tag
 # exists, because tags in this repository are immutable ("Immutable tags" ruleset: no update, no
@@ -151,11 +151,11 @@ jobs:
       # downloads fail.
       - name: Install svu
         if: github.event_name == 'workflow_dispatch' && inputs.version == ''
-        uses: leinardi/gh-composite-actions/setup-svu@addc113a34e0a96ca2e08218380fdecad2fdd230 # v1.4.2
+        uses: leinardi/gh-composite-actions/setup-svu@653088eb158889f64905968d2a1a11d42436d5f4 # v1.6.0
 
       - name: Resolve the version to release
         id: version
-        uses: leinardi/gh-composite-actions/release-version@addc113a34e0a96ca2e08218380fdecad2fdd230 # v1.4.2
+        uses: leinardi/gh-composite-actions/release-version@653088eb158889f64905968d2a1a11d42436d5f4 # v1.6.0
         with:
           version: ${{ github.event_name == 'workflow_dispatch' && inputs.version || needs.dependabot.outputs.version }}
 
@@ -198,14 +198,14 @@ jobs:
 
     steps:
       - name: Require CI green on this commit
-        uses: leinardi/gh-composite-actions/require-ci-green@addc113a34e0a96ca2e08218380fdecad2fdd230 # v1.4.2
+        uses: leinardi/gh-composite-actions/require-ci-green@653088eb158889f64905968d2a1a11d42436d5f4 # v1.6.0
         with:
           accepted-events: push
 
       # The integration suite (integration.yaml) runs the release binary against a real multi-node
       # Swarm, which ci.yaml cannot: it must have passed on the same push to master too.
       - name: Require the integration suite green on this commit
-        uses: leinardi/gh-composite-actions/require-ci-green@addc113a34e0a96ca2e08218380fdecad2fdd230 # v1.4.2
+        uses: leinardi/gh-composite-actions/require-ci-green@653088eb158889f64905968d2a1a11d42436d5f4 # v1.6.0
         with:
           workflow: .github/workflows/integration.yaml
           job: integration
@@ -213,9 +213,10 @@ jobs:
 
   # The time-sensitive check: advisories are published every day, so the dependency graph CI passed
   # is checked again now (advisories, licences, bans and sources). It needs nothing and starts with
-  # guard, so it runs alongside guard, ci-green and the release job's build rather than before them;
-  # the release job waits for it to pass before its first step that publishes anything. Pinning
-  # cargo-deny does not pin what it knows: the advisory database is fetched at run time.
+  # guard, so it runs alongside guard, ci-green and the build job rather than before them; the
+  # release job waits for it to pass before its last look at the remote tags, ahead of its first step
+  # that publishes anything. Pinning cargo-deny does not pin what it knows: the advisory database is
+  # fetched at run time.
   audit:
     needs: dependabot
     # A dispatch skips the dependabot job; always() keeps this job from being skipped with it.
@@ -236,23 +237,132 @@ jobs:
         run: rustup toolchain install --no-self-update
 
       - name: Set up cargo-deny
-        uses: leinardi/gh-composite-actions/setup-cargo-deny@addc113a34e0a96ca2e08218380fdecad2fdd230 # v1.4.2
+        uses: leinardi/gh-composite-actions/setup-cargo-deny@653088eb158889f64905968d2a1a11d42436d5f4 # v1.6.0
 
       - name: Check the Rust dependencies with cargo-deny
         run: make rust-deny
 
-  release:
+  # The release binaries, in a job of their own: a build runs the dependencies' build scripts and
+  # procedural macros, code this repository does not review, so it runs with a token that can only
+  # read the contents, outside the release environment, with no OIDC token, no secret and no registry
+  # login. It builds every shipped platform, since only the release job decides which of them a
+  # recovery still needs, and with the toolchain the tag records on a recovery. The sha256 of each
+  # binary travels as a job output, apart from the artifact, and the release job checks it.
+  build:
     needs:
       - guard
       - ci-green
     # Explicit for the same reason as ci-green's.
     if: ${{ !cancelled() && needs.guard.result == 'success' && needs.ci-green.result == 'success' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    outputs:
+      # The attempt that built them, which names the artifact. A re-run that keeps this job's result
+      # keeps its outputs too, so the release job finds the artifact of the build it was given.
+      attempt: ${{ github.run_attempt }}
+      sha256sums: ${{ steps.digests.outputs.sha256sums }}
     env:
       # What dtolnay/rust-toolchain exported to every later step of the job.
       CARGO_INCREMENTAL: "0"
       CARGO_TERM_COLOR: always
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # toolchain-recover reads the tag and its annotation from the clone.
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+
+      # The pinned toolchain, not a floating "stable": rust-toolchain.toml names the release, the
+      # components and the musl targets.
+      - name: Set up Rust
+        run: rustup toolchain install --no-self-update
+
+      # A recovery rebuilds with the toolchain the tag records, and fails closed when it cannot
+      # switch to it, so a rebuilt binary is byte-identical to one the first attempt published. A
+      # fresh release has no tag yet, and this is a no-op.
+      - name: Recover the recorded toolchain
+        uses: leinardi/gh-composite-actions/toolchain-recover@653088eb158889f64905968d2a1a11d42436d5f4 # v1.6.0
+        with:
+          toolchains: rust
+          rust-targets: x86_64-unknown-linux-musl aarch64-unknown-linux-musl
+          tag: ${{ needs.guard.outputs.recovery == 'true' && needs.guard.outputs.tag || '' }}
+
+      # The release's own cache, under its own prefix: written only by this job, which runs on
+      # master only, and never CI's, so no pull request can seed it. It speeds the build, and changes
+      # nothing in what it produces.
+      - name: Cache the Rust build
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          prefix-key: release
+
+      # The versions the Makefile pins and the Dockerfile's build stage copies
+      # (meta/tests/toolchain.rs), as CI.
+      - name: Set up cargo-zigbuild
+        uses: leinardi/gh-composite-actions/setup-zigbuild@653088eb158889f64905968d2a1a11d42436d5f4 # v1.6.0
+        with:
+          zig-version: 0.17.0
+          cargo-zigbuild-version: 0.24.0
+          # Written out, not the action's defaults: a bump of the action cannot move them, and
+          # meta/tests/toolchain.rs holds them to the Makefile's x86_64 pins.
+          zig-sha256: 1cbe9df9f27e6b78d14ccbca43b6703a404ef79ef1c463de901d7f088d4e2026
+          cargo-zigbuild-sha256: 52be2cb85ad3875682564a29bac1832b2ab3db68b1c504765c92d5249cc9b96f
+
+      # Every shipped platform, with CI's make target (rust-release-binaries): static musl binaries,
+      # cross-compiled by cargo-zigbuild, the build paths remapped, the stamps from the commit.
+      - name: Build the release binaries
+        env:
+          TAG: ${{ needs.guard.outputs.tag }}
+          SHORT_SHA: ${{ needs.guard.outputs.short_sha }}
+          BUILD_DATE: ${{ needs.guard.outputs.build_date }}
+        run: make rust-release-binaries GIT_VERSION="$TAG" GIT_COMMIT="$SHORT_SHA" BUILD_DATE="$BUILD_DATE"
+
+      - name: Record the sha256 of each binary
+        id: digests
+        run: |
+          set -euo pipefail
+          ASSETS=()
+          for platform in ${PLATFORMS//,/ }; do
+            ASSETS+=("$APP_NAME-${platform//\//-}")
+          done
+          # Its own assignment, so a missing binary stops the step under set -e.
+          SUMS=$(cd dist && sha256sum "${ASSETS[@]}")
+          echo "$SUMS"
+          {
+            echo "sha256sums<<EOF"
+            echo "$SUMS"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      # The run attempt is part of the name: "Re-run all jobs" builds again inside the same workflow
+      # run, where an earlier attempt's artifact is still there, so a name without it could hand the
+      # release job the binaries of another build.
+      - name: Upload the built binaries
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-binaries-${{ needs.guard.outputs.tag }}-${{ github.run_attempt }}
+          if-no-files-found: error
+          path: |
+            dist/${{ env.APP_NAME }}-linux-amd64
+            dist/${{ env.APP_NAME }}-linux-arm64
+
+  # The only job that can write. It compiles nothing: no cargo, zig or make (meta/tests/release.rs).
+  release:
+    needs:
+      - guard
+      - ci-green
+      - build
+    # Explicit for the same reason as ci-green's. It names no result of the build job: a recovery
+    # that rebuilds nothing takes every binary from what is published, so a build that failed, timed
+    # out or was skipped must not stop it. A run that does need a built binary stops at "Assemble the
+    # release binaries" instead, before anything is published.
+    if: ${{ !cancelled() && needs.guard.result == 'success' && needs.ci-green.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
     # Created on first run with no protection rules, which changes nothing by itself. Add a
     # deployment branch rule limiting it to `master`, and required reviewers if a release should need
     # a second pair of eyes - docs/internal/release.md.
@@ -279,7 +389,7 @@ jobs:
       # dhi.io bases by an explicit tag, deliberately not by digest (dhi.io rebuilds them too often
       # to follow by digest), anything else by digest.
       - name: Check the Dockerfile pins
-        uses: leinardi/gh-composite-actions/check-pinned-bases@addc113a34e0a96ca2e08218380fdecad2fdd230 # v1.4.2
+        uses: leinardi/gh-composite-actions/check-pinned-bases@653088eb158889f64905968d2a1a11d42436d5f4 # v1.6.0
         with:
           dockerfiles: deployments/docker/Dockerfile
           tag-only-images: dhi.io
@@ -313,26 +423,24 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # The pinned toolchain, not a floating "stable": rust-toolchain.toml names the release, the
-      # components and the musl targets.
+      # Nothing is compiled here. The toolchain is set up as the build job sets it up, only for the
+      # tag's annotation to record it and release-mode to check an existing tag against it, whether
+      # or not the build job succeeded.
       - name: Set up Rust
         run: rustup toolchain install --no-self-update
 
-      # A recovery rebuilds with the toolchain the tag records, and fails closed when it cannot
-      # switch to it, so a rebuilt binary is byte-identical to one the first attempt published. A
-      # fresh release has no tag yet, and this is a no-op.
+      # As in the build job: the toolchain the tag records on a recovery, a no-op on a fresh release.
       - name: Recover the recorded toolchain
-        uses: leinardi/gh-composite-actions/toolchain-recover@addc113a34e0a96ca2e08218380fdecad2fdd230 # v1.4.2
+        uses: leinardi/gh-composite-actions/toolchain-recover@653088eb158889f64905968d2a1a11d42436d5f4 # v1.6.0
         with:
           toolchains: rust
-          rust-targets: x86_64-unknown-linux-musl aarch64-unknown-linux-musl
           tag: ${{ needs.guard.outputs.recovery == 'true' && needs.guard.outputs.tag || '' }}
 
-      # The toolchain this run builds with, as the tag annotation records it. release-mode checks
+      # The toolchain the build job builds with, as the tag annotation records it. release-mode checks
       # that an existing tag records exactly this.
       - name: Record the toolchain
         id: toolchains
-        uses: leinardi/gh-composite-actions/toolchain-record@addc113a34e0a96ca2e08218380fdecad2fdd230 # v1.4.2
+        uses: leinardi/gh-composite-actions/toolchain-record@653088eb158889f64905968d2a1a11d42436d5f4 # v1.6.0
         with:
           toolchains: rust
 
@@ -355,7 +463,7 @@ jobs:
       # rebuilt. docs/internal/release.md describes each mode.
       - name: Decide the release mode
         id: mode
-        uses: leinardi/gh-composite-actions/release-mode@addc113a34e0a96ca2e08218380fdecad2fdd230 # v1.4.2
+        uses: leinardi/gh-composite-actions/release-mode@653088eb158889f64905968d2a1a11d42436d5f4 # v1.6.0
         with:
           tag: ${{ needs.guard.outputs.tag }}
           image: ${{ env.IMAGE_REPO }}
@@ -398,50 +506,50 @@ jobs:
           printf '%s %s\n\n%s\n' "$APP_NAME" "$TAG" "$TOOLCHAINS" > "$RUNNER_TEMP/tag-message.txt"
           git tag -a "$TAG" -F "$RUNNER_TEMP/tag-message.txt"
 
-      # The release's own cache, under its own prefix: written only by this workflow, which runs on
-      # master only, and never CI's. It speeds the build, and changes nothing in what it produces.
-      - name: Cache the Rust build
-        if: steps.mode.outputs.rebuild != ''
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      # The platforms release-mode asks to rebuild come from the build job, and only from one that
+      # succeeded, by the attempt that ran it: an earlier attempt's artifact is never taken for the
+      # result of a build that failed in this one.
+      - name: Download the built binaries
+        if: steps.mode.outputs.rebuild != '' && needs.build.result == 'success'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          prefix-key: release
+          name: release-binaries-${{ needs.guard.outputs.tag }}-${{ needs.build.outputs.attempt }}
+          path: ${{ runner.temp }}/built
 
-      # The versions the Makefile pins and the Dockerfile's build stage copies
-      # (meta/tests/toolchain.rs), as CI.
-      - name: Set up cargo-zigbuild
-        if: steps.mode.outputs.rebuild != ''
-        uses: leinardi/gh-composite-actions/setup-zigbuild@addc113a34e0a96ca2e08218380fdecad2fdd230 # v1.4.2
-        with:
-          zig-version: 0.17.0
-          cargo-zigbuild-version: 0.24.0
-
-      # The platforms nothing is published for, built with CI's make target (rust-release-binaries):
-      # static musl binaries, cross-compiled by cargo-zigbuild, the build paths remapped, the stamps
-      # from the commit. Then the published binaries release-mode verified and fetched are laid over
-      # them, so the published bytes win, and checksums.txt is written over the final set.
-      - name: Build and assemble the release binaries
+      # The platforms nothing is published for, from the build job, each checked against the sha256
+      # that job recorded. Then the published binaries release-mode verified and fetched are laid
+      # over them, so the published bytes win, and checksums.txt is written over the final set.
+      - name: Assemble the release binaries
         env:
           REBUILD: ${{ steps.mode.outputs.rebuild }}
           PLAN: ${{ steps.mode.outputs.plan-file }}
           CHECKSUMS: ${{ steps.mode.outputs.checksums }}
-          TAG: ${{ needs.guard.outputs.tag }}
-          SHORT_SHA: ${{ needs.guard.outputs.short_sha }}
-          BUILD_DATE: ${{ needs.guard.outputs.build_date }}
+          BUILD_RESULT: ${{ needs.build.result }}
+          BUILT: ${{ runner.temp }}/built
+          BUILT_SHA256SUMS: ${{ needs.build.outputs.sha256sums }}
         run: |
           set -euo pipefail
-          PLATFORMS_TO_BUILD=()
+          mkdir -p dist
           for entry in $REBUILD; do
             if [[ "$entry" != "$APP_NAME@"* ]]; then
               echo "release-mode asks to rebuild '$entry', which is not $APP_NAME." >&2
               exit 1
             fi
-            PLATFORMS_TO_BUILD+=("${entry#"$APP_NAME@"}")
+            platform="${entry#"$APP_NAME@"}"
+            asset="$APP_NAME-${platform//\//-}"
+            if [ "$BUILD_RESULT" != "success" ]; then
+              echo "$asset is not published and must come from the build job, which ended '$BUILD_RESULT'. This run published nothing: fix the build and use \"Re-run all jobs\" - docs/internal/release.md." >&2
+              exit 1
+            fi
+            WANT=$(awk -v n="$asset" '$2 == n {print $1}' <<<"$BUILT_SHA256SUMS")
+            GOT=$(sha256sum < "$BUILT/$asset" | cut -d' ' -f1)
+            if [ -z "$WANT" ] || [ "$GOT" != "$WANT" ]; then
+              echo "The downloaded $asset ($GOT) is not the one the build job recorded (${WANT:-none}). This run published nothing." >&2
+              exit 1
+            fi
+            cp "$BUILT/$asset" "dist/$asset"
+            echo "$asset: the built binary ($GOT)"
           done
-          mkdir -p dist
-          if [ "${#PLATFORMS_TO_BUILD[@]}" -gt 0 ]; then
-            make rust-release-binaries RUST_RELEASE_PLATFORMS="${PLATFORMS_TO_BUILD[*]}" \
-              GIT_VERSION="$TAG" GIT_COMMIT="$SHORT_SHA" BUILD_DATE="$BUILD_DATE"
-          fi
           # Read into a variable first: a failure inside a process substitution would be
           # swallowed, and an empty list would read as "nothing published".
           FETCHED=$(jq -r '.binaries[] | select(.source != "rebuild") | "\(.asset) \(.file)"' "$PLAN")
@@ -450,14 +558,20 @@ jobs:
             cp "$file" "dist/$asset"
             echo "$asset: the published binary ($(sha256sum < "dist/$asset" | cut -d' ' -f1))"
           done <<<"$FETCHED"
+          ASSETS=()
           for platform in ${PLATFORMS//,/ }; do
             asset="$APP_NAME-${platform//\//-}"
             if [ ! -f "dist/$asset" ]; then
               echo "dist/$asset was neither rebuilt nor fetched." >&2
               exit 1
             fi
+            # An artifact and a release asset both lose the executable bit a build sets.
+            chmod 0755 "dist/$asset"
+            ASSETS+=("$asset")
           done
-          make rust-release-checksums
+          # sha256sum directly, in PLATFORMS order (that of make rust-release-checksums), not make:
+          # the Makefile fetches make-common's files, code this job has no reason to run.
+          (cd dist && sha256sum "${ASSETS[@]}" > checksums.txt)
           if [ "$CHECKSUMS" = "verify" ]; then
             PUBLISHED="$(dirname "$PLAN")/published-checksums.txt"
             if ! cmp -s "$PUBLISHED" dist/checksums.txt; then
@@ -482,12 +596,14 @@ jobs:
             dist/${{ env.APP_NAME }}-linux-arm64
             dist/checksums.txt
 
-      # Host network, so the builder reaches the job-local registry on localhost.
+      # Host network, so the builder reaches the job-local registry on localhost. The binary cache, on
+      # by default, is off for the reason given at "Set up QEMU".
       - name: Set up Buildx
         if: steps.mode.outputs.build == 'true'
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
           driver-opts: network=host
+          cache-binary: false
 
       # The base, dhi.io/static, needs a login; the prebuilt target pulls nothing else from dhi.io.
       - name: Log in to Docker Hardened Images (dhi.io)
@@ -624,13 +740,17 @@ jobs:
           done
 
       # The arm64 image runs on the amd64 runner through binfmt emulation. The registered emulator
-      # image is pinned by index digest, because the action's default is the moving `latest` tag.
+      # image is pinned by index digest, because the action's default is the moving `latest` tag. The
+      # action also restores the image from the Actions cache by default, unpacking the archive before
+      # any digest is checked. Every job that runs on master can write that cache, the build job with
+      # its third-party code included, so this job, which holds the write access, restores none.
       - name: Set up QEMU
         if: steps.mode.outputs.build == 'true'
         uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
         with:
           image: tonistiigi/binfmt:latest@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
           platforms: arm64
+          cache-image: false
 
       # The short smoke test of each platform image, pulled back from the job-local registry by its
       # digest rather than built again: the image binary is the platform's release asset (sha256),
@@ -667,17 +787,28 @@ jobs:
       # pinned.
       - name: Scan the linux/amd64 image
         if: steps.mode.outputs.build == 'true'
-        uses: leinardi/gh-composite-actions/trivy-gate@addc113a34e0a96ca2e08218380fdecad2fdd230 # v1.4.2
+        uses: leinardi/gh-composite-actions/trivy-gate@653088eb158889f64905968d2a1a11d42436d5f4 # v1.6.0
         with:
           image: ${{ env.LOCAL_IMAGE }}@${{ steps.platform.outputs.amd64 }}
           platform: linux/amd64
 
       - name: Scan the linux/arm64 image
         if: steps.mode.outputs.build == 'true'
-        uses: leinardi/gh-composite-actions/trivy-gate@addc113a34e0a96ca2e08218380fdecad2fdd230 # v1.4.2
+        uses: leinardi/gh-composite-actions/trivy-gate@653088eb158889f64905968d2a1a11d42436d5f4 # v1.6.0
         with:
           image: ${{ env.LOCAL_IMAGE }}@${{ steps.platform.outputs.arm64 }}
           platform: linux/arm64
+
+      # The audit runs alongside the build rather than before it, so the build does not wait for the
+      # advisories; nothing is published until it has passed in this run attempt (an earlier
+      # attempt's pass never counts, so a recovery uses "Re-run all jobs" -
+      # docs/internal/release.md). A dry run waits for it too, so it reports the audit a real run
+      # would face. It comes before the tag gate, so the remote's tags are read after the wait, right
+      # before the point of no return.
+      - name: Require the audit to have passed
+        uses: leinardi/gh-composite-actions/require-job-success@653088eb158889f64905968d2a1a11d42436d5f4 # v1.6.0
+        with:
+          job: audit
 
       # The last look at the tags before the point of no return. Concurrency serializes the
       # workflow, but a tag can also arrive from outside it, and the version was resolved before
@@ -762,15 +893,6 @@ jobs:
             exit 1
           fi
           echo "Copied $DIGEST with its digest and $ATTESTATIONS attestation manifests intact."
-
-      # The audit runs alongside this job rather than before it, so the build does not wait for
-      # the advisories; nothing is published until it has passed in this run attempt (an earlier
-      # attempt's pass never counts, so a recovery uses "Re-run all jobs" - docs/internal/release.md). A dry
-      # run waits for it too, so it reports the audit a real run would face.
-      - name: Require the audit to have passed
-        uses: leinardi/gh-composite-actions/require-job-success@addc113a34e0a96ca2e08218380fdecad2fdd230 # v1.4.2
-        with:
-          job: audit
 
       - name: Report what a real run would publish
         if: inputs.dry_run
@@ -896,7 +1018,7 @@ jobs:
         id: reuse-scan-amd64
         if: ${{ !inputs.dry_run && steps.mode.outputs.mode == 'reuse' }}
         continue-on-error: true # findings in an image already published are warnings
-        uses: leinardi/gh-composite-actions/trivy-gate@addc113a34e0a96ca2e08218380fdecad2fdd230 # v1.4.2
+        uses: leinardi/gh-composite-actions/trivy-gate@653088eb158889f64905968d2a1a11d42436d5f4 # v1.6.0
         with:
           image: ${{ env.IMAGE_REPO }}@${{ steps.sign.outputs.digest }}
           platform: linux/amd64
@@ -905,7 +1027,7 @@ jobs:
         id: reuse-scan-arm64
         if: ${{ !inputs.dry_run && steps.mode.outputs.mode == 'reuse' }}
         continue-on-error: true # findings in an image already published are warnings
-        uses: leinardi/gh-composite-actions/trivy-gate@addc113a34e0a96ca2e08218380fdecad2fdd230 # v1.4.2
+        uses: leinardi/gh-composite-actions/trivy-gate@653088eb158889f64905968d2a1a11d42436d5f4 # v1.6.0
         with:
           image: ${{ env.IMAGE_REPO }}@${{ steps.sign.outputs.digest }}
           platform: linux/arm64
@@ -945,7 +1067,7 @@ jobs:
       # drafted. A dry run runs it too, as a rehearsal; only the attestation itself is skipped.
       - name: Check which binaries need an attestation
         id: binattest
-        uses: leinardi/gh-composite-actions/binary-attestation-status@addc113a34e0a96ca2e08218380fdecad2fdd230 # v1.4.2
+        uses: leinardi/gh-composite-actions/binary-attestation-status@653088eb158889f64905968d2a1a11d42436d5f4 # v1.6.0
         with:
           files: |
             dist/${{ env.APP_NAME }}-linux-amd64
