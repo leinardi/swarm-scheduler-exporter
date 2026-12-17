@@ -76,3 +76,5 @@ downloaded binary before you run it:
 gh attestation verify swarm-scheduler-exporter-linux-amd64 --repo leinardi/swarm-scheduler-exporter \
   --signer-workflow leinardi/swarm-scheduler-exporter/.github/workflows/release.yaml --source-ref refs/heads/master
 ```
+
+<!-- Throwaway change for a CI check. -->
