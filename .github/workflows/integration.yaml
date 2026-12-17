@@ -22,9 +22,9 @@ jobs:
   # suite; see CONTRIBUTING.md). The make target builds the release binary first and fails if RUN
   # selects no test. The job keeps its name: it is the required check, so it always runs and
   # reports (a job skipped through a failed needs would read as passing). A pull request that
-  # changes only documentation skips its steps, with an explicit false from scripts/ci-changes.sh,
-  # which decides from the merge commit this run checked out, as ci.yaml's changes job does; a
-  # missing or malformed decision runs the suite, and a failing changes step fails the job. A push
+  # changes only documentation skips its steps, with an explicit false from the changes step, which
+  # decides from the merge commit this run checked out, as ci.yaml's changes job does; a decision
+  # it cannot make runs the suite, and a failing changes step fails the job. A push
   # to master always runs the suite: the release gates on this job of that push.
   integration:
     runs-on: ubuntu-latest
@@ -43,26 +43,25 @@ jobs:
 
       - name: Decide which jobs the change can affect
         id: changes
-        run: scripts/ci-changes.sh "${GITHUB_EVENT_NAME}" "${GITHUB_OUTPUT}"
+        uses: leinardi/gh-composite-actions/ci-changes@653088eb158889f64905968d2a1a11d42436d5f4 # v1.6.0
 
       - name: Skip the suite
-        if: github.event_name == 'pull_request' && steps.changes.outputs.code == 'false'
+        if: steps.changes.outputs.code == 'false'
         run: echo "::notice title=Integration suite skipped::This pull request changes only documentation."
 
       - name: Set up Rust
-        if: github.event_name != 'pull_request' || steps.changes.outputs.code != 'false'
+        if: steps.changes.outputs.code != 'false'
         run: rustup toolchain install --no-self-update
 
       # Its own key: the release profile and the integration feature build other units than CI's
       # rust job. Saved only on master, the one ref whose caches every pull request can restore.
       - name: Cache the Rust build
-        if: github.event_name != 'pull_request' || steps.changes.outputs.code != 'false'
+        if: steps.changes.outputs.code != 'false'
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          shared-key: ci
-          key: integration
+          shared-key: ci-integration
           save-if: ${{ github.ref == 'refs/heads/master' }}
 
       - name: Run the integration suite
-        if: github.event_name != 'pull_request' || steps.changes.outputs.code != 'false'
+        if: steps.changes.outputs.code != 'false'
         run: make test-integration

@@ -58,7 +58,7 @@ since they share the cluster and several of them disrupt its nodes. A plain `car
 builds it, because the target requires the `integration` feature; that is what keeps the ordinary
 test run free of Docker. The same suite runs on every pull request that changes more than
 documentation (`.github/workflows/integration.yaml`); a documentation-only pull request skips it,
-and CI's `rust` and `image` jobs, as `scripts/ci-changes.sh` decides.
+and CI's `rust` and `image` jobs, as `.github/ci-changes.rules` decides.
 
 A new test is a function in one of the modules under `testenv/tests/integration`, registered by
 name in the `TESTS` table of `main.rs`; the names keep the `TestArea_Behaviour` form, so a `RUN`

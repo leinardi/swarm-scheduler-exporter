@@ -240,7 +240,7 @@ being released:
   `scheduled-scan.yaml` checks `master` every week.
 - **The packaging was tested on that commit.** `ci-result` needs the `image` job, which runs on
   every push and every pull request that changes more than documentation (the `changes` job,
-  `scripts/ci-changes.sh`; a push never skips it). It builds the static binaries with
+  `.github/ci-changes.rules`; a push never skips it). It builds the static binaries with
   `make rust-release-binaries`, the release's own make target, then the `prebuilt` image target
   from them for both platforms:
   - **linux/amd64, the full suite** (`scripts/image-test.sh --tier full`): the image is the
@@ -454,12 +454,12 @@ calling job adds `actions: write`, so the reusable workflow's prune job can dele
 pre-commit caches of its ref.
 
 **Caches.** The release's Rust build cache is its own (`prefix-key: release`), restored and saved
-only by this workflow, which runs on `master` only; CI's (`shared-key: ci`) is saved only on `master`,
-so no pull request can seed a cache the release reads; `integration.yaml` saves its own
-(`shared-key: ci`, `key: integration`) on `master` only, too. A cache only speeds the build: the binaries
-come from `Cargo.lock` and the remapped, pinned toolchain either way, and a recovery checks them by
-sha256 against what was published. No image build uses a layer cache. The pre-commit cache is
-written only by the warm-up workflow, on `master`.
+only by this workflow, which runs on `master` only; CI's (`shared-key: ci`) is saved only on
+`master`, so no pull request can seed a cache the release reads; the `image` job and
+`integration.yaml` save their own (`ci-static` and `ci-integration`) on `master` only, too. A cache
+only speeds the build: the binaries come from `Cargo.lock` and the remapped, pinned toolchain either
+way, and a recovery checks them by sha256 against what was published. No image build uses a layer
+cache. The pre-commit cache is written only by the warm-up workflow, on `master`.
 
 ## One-time setup
 
@@ -495,22 +495,22 @@ check for that. The rulesets are managed as code in
 
 The checks to require are `ci-result` and `integration`, set there as
 `default_branch_required_checks = ["ci-result", "integration"]`. `ci-result` needs every other job
-of `ci.yaml` (`pre-commit-all`, `conventional-commits`, `changes`, `rust`, `image` and `audit`)
-and fails unless each one succeeded, with three exceptions: `conventional-commits` may be skipped
-off pull requests, `rust` and `image` on a pull request whose `changes` job decided, exactly
+of `ci.yaml` (`pre-commit-all`, `conventional-commits`, `changes`, `rust`, `image` and `audit`) and
+fails unless each one succeeded, with three exceptions: `conventional-commits` may be skipped off
+pull requests, `rust` and `image` on a pull request whose `changes` job decided, exactly
 `code=false`, that it changes only documentation, and `audit` wherever `changes` decided exactly
 `deps=false`: a push, or a pull request that changes no input of `make rust-deny`
-(`scripts/ci-result.sh`). A new
-`ci.yaml` job therefore becomes required by joining `ci-result`'s `needs`, not the ruleset, and
-GitHub counting a skipped required job as passing is why the jobs themselves are not listed.
-`integration` runs in its own workflow, which `ci-result` cannot need, so it is required by name.
-The reviewdog annotation jobs (`actionlint`, `pre-commit-hooks`, `markdownlint`, `shellcheck`,
-`yamllint`) stay optional: they duplicate `pre-commit-all` as inline comments. Neither workflow
-uses path filters, so both required checks report on every pull request: a documentation-only
-pull request skips jobs inside `ci.yaml`, which `ci-result` judges, and the steps of the
-`integration` job, which always runs and reports, with a notice that the suite was skipped. The
-decision comes from the merge commit the run checked out, fails closed, and is the same
-`scripts/ci-changes.sh` in both workflows (`meta/tests/ci_gates.rs`).
+(gh-composite-actions' `ci-result`). A new `ci.yaml` job therefore becomes required by joining
+`ci-result`'s `needs` and the `jobs` it passes the action, not the ruleset, and GitHub counting a
+skipped required job as passing is why the jobs themselves are not listed. `integration` runs in its
+own workflow, which `ci-result` cannot need, so it is required by name. The reviewdog annotation
+jobs (`actionlint`, `pre-commit-hooks`, `markdownlint`, `shellcheck`, `yamllint`) stay optional:
+they duplicate `pre-commit-all` as inline comments. Neither workflow uses path filters, so both
+required checks report on every pull request: a documentation-only pull request skips jobs inside
+`ci.yaml`, which `ci-result` judges, and the steps of the `integration` job, which always runs and
+reports, with a notice that the suite was skipped. The decision comes from the merge commit the run
+checked out, fails closed, and is the same action, `ci-changes`, with the same
+`.github/ci-changes.rules` in both workflows (`meta/tests/ci_gates.rs`).
 
 The release does not depend on the rule: it reads `ci-result` of the commit's `ci.yaml` push run
 and `integration` of its `integration.yaml` push run itself (`require-ci-green`, once for each).

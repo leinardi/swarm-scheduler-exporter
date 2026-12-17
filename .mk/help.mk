@@ -40,7 +40,7 @@ MK_COMMON_HELP_HIDDEN ?=
 help: ## Show this help and usage
 	@awk -v hidden="$(strip $(HELP_HIDDEN) $(MK_COMMON_HELP_HIDDEN))" 'BEGIN {FS=":.*##"; n = split(hidden, h, " "); for (i = 1; i <= n; i++) skip[h[i]] = 1} /^[a-zA-Z0-9_\/-]+:.*##/ && !($$1 in skip) { printf "%s:%s\n", $$1, $$2 }' $(MAKEFILE_LIST) \
 	  | sort \
-	  | awk 'BEGIN {FS=":"; print "\nTargets:"} { printf "  \033[36m%-24s\033[0m %s\n", $$1, $$2 }'
+	  | awk 'BEGIN {print "\nTargets:"} { i = index($$0, ":"); printf "  \033[36m%-24s\033[0m %s\n", substr($$0, 1, i - 1), substr($$0, i + 1) }'
 	@echo ""
 
 endif  # MK_COMMON_HELP_INCLUDED

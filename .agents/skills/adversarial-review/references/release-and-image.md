@@ -41,9 +41,10 @@ here are immutable, so the order of the release job is the safety property:
   `image` job builds the release binaries with `make rust-release-binaries` and the `prebuilt`
   target from them, and runs the full image suite on amd64 and the reduced one on arm64
   (`docs/internal/release.md`, "What CI proves"). A change that weakens CI's `image` or `rust` job,
-  or the integration suite, or lets one skip on a push, weakens the release and is a finding. So
-  is a skip decided anywhere but `scripts/ci-changes.sh`, a skip condition that runs nothing on a
-  missing or malformed decision, or a path on its documentation list that code or tests read.
+  or the integration suite, or lets one skip on a push, weakens the release and is a finding. So is
+  a skip decided anywhere but by `ci-changes` with `.github/ci-changes.rules`, a skip condition that
+  runs nothing on a missing or malformed decision, or a path under a `none` rule that code or tests
+  read.
 - The `audit` job (cargo-deny) runs alongside the release job's build; `require-job-success`
   waits for it before the first step that publishes. A publishing step moved above that wait, or
   the wait made conditional, is a finding.

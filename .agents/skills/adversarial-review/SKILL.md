@@ -235,17 +235,18 @@ in `docs/operations.md` that no longer matches the code is a finding.
 - The image runs the static base as an explicit non-root `USER`, with every dhi.io base pinned by
   tag; the release job publishes only the digest it smoke-tested and scanned. If the diff touches
   the Dockerfile, the compose files, `.trivyignore.yaml`, a workflow, `scripts/image-test.sh`,
-  `scripts/ci-changes.sh`, `scripts/ci-result.sh` or `docs/internal/release.md`, read
+  `.github/ci-changes.rules` or `docs/internal/release.md`, read
   [references/release-and-image.md](references/release-and-image.md) and walk its items: they are
   part of this section.
-- Only `scripts/ci-changes.sh` decides that a CI job may skip (`ci.yaml`'s `changes` job,
-  `integration.yaml`'s `changes` step), from the merge commit the run checked out, and it fails
-  closed: an unknown path, a diff it cannot establish, or a missing or malformed decision runs
-  everything; `scripts/ci-result.sh` accepts a skip only on an explicit, lowercase `false`; a push
-  skips nothing but the advisory `audit`, which the release's own `audit` job runs. A skip
-  decided anywhere else, a condition that skips on a missing decision, an `integration` job that
-  can be skipped as a whole (a required check read as passing), or a path on its documentation
-  list that code, tests, the image or the integration suite read, is a finding.
+- Only gh-composite-actions' `ci-changes` decides that a CI job may skip (`ci.yaml`'s `changes` job,
+  `integration.yaml`'s `changes` step), from the merge commit the run checked out and the base's
+  `.github/ci-changes.rules`, and it fails closed: a path no rule matches, a diff it cannot
+  establish, or a missing or malformed decision runs everything; its `ci-result` accepts a skip only
+  on an explicit, lowercase `false`; a push skips nothing but the advisory `audit`, which the
+  release's own `audit` job runs. A skip decided anywhere else, a condition that skips on a missing
+  decision, an `integration` job that can be skipped as a whole (a required check read as passing),
+  or a path under a `none` rule that code, tests, the image or the integration suite read, is a
+  finding.
 
 ### Meta-tests must not pass on nothing
 
