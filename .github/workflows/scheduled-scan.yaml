@@ -4,6 +4,7 @@ name: Scheduled scan
 # people pull and the dependencies on master are scanned again every week, with the release's own
 # gates: trivy-gate (the latest Trivy, fixable HIGH and CRITICAL findings, .trivyignore.yaml) and
 # cargo-deny. A failure fails the run, which is what makes it visible: fix it with a new release.
+# An exception about to expire gets a pull request that refreshes it (the ignorefile job).
 on:
   schedule:
     # Mondays, 06:17 UTC: off the hour, when scheduled runs pile up.
@@ -69,6 +70,117 @@ jobs:
         with:
           image: ${{ env.IMAGE_REPO }}@${{ steps.latest.outputs.arm64 }}
           platform: linux/arm64
+
+  # Trivy enforces each .trivyignore.yaml entry's expired_at: on that date the finding fails the
+  # release and this scan again. Once an entry expires within ten days (more than the week between
+  # runs), trivyignore-refresh scans both platform images of :latest and of the Dockerfile's base
+  # with the latest Trivy, without the ignore file, and opens a pull request that drops the entries
+  # no image needs any more and extends the rest by 30 days. With no entry due it does nothing. It
+  # runs beside the scan, not after it, since a failing scan is when the entries matter. Only on
+  # master: the pull request is based on the commit the refresh read
+  # (docs/internal/release.md).
+  ignorefile:
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The base, dhi.io/static, needs a login. The username is the account the DHI_TOKEN belongs to.
+      - name: Log in to Docker Hardened Images (dhi.io)
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: dhi.io
+          username: leinardi
+          password: ${{ secrets.DHI_TOKEN }}
+
+      # Both platform images of the latest release, and of the base the next release builds on, so
+      # an entry either still needs is kept. The base is the Dockerfile's one `FROM ... AS base`: a
+      # tag is resolved here to its index digest, a digest is taken as written. Each must be an index
+      # with exactly one image per platform; anything else fails the step.
+      - name: List the images the entries cover
+        id: images
+        run: |
+          set -euo pipefail
+          shopt -s inherit_errexit
+          index_digest() {
+            local manifest digest platform count
+            manifest=$(docker buildx imagetools inspect "$1" --format '{{json .Manifest}}')
+            digest=$(jq -r '.digest' <<<"$manifest")
+            if ! [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+              echo "$1 resolves to '$digest', not a digest." >&2
+              return 1
+            fi
+            for platform in ${PLATFORMS//,/ }; do
+              count=$(jq --arg os "${platform%%/*}" --arg arch "${platform#*/}" \
+                '[.manifests[]? | select(.platform.os == $os and .platform.architecture == $arch)] | length' \
+                <<<"$manifest")
+              if [ "$count" != 1 ]; then
+                echo "$1 ($digest) is not an index with exactly one $platform image." >&2
+                return 1
+              fi
+            done
+            printf '%s\n' "$digest"
+          }
+          REFS=("$IMAGE_REPO@$(index_digest "$IMAGE_REPO:latest")")
+          BASE=$(sed -nE 's/^FROM[[:space:]]+([^[:space:]-][^[:space:]]*)[[:space:]]+AS[[:space:]]+base[[:space:]]*$/\1/Ip' deployments/docker/Dockerfile)
+          if [ "$(grep -c . <<<"$BASE")" -ne 1 ]; then
+            echo "The Dockerfile must have exactly one 'FROM <image> AS base' line (found: ${BASE:-none})." >&2
+            exit 1
+          fi
+          if [[ "$BASE" =~ ^([^@]+)@(sha256:[0-9a-f]{64})$ ]]; then
+            # By digest, maybe with a tag beside it: the digest is what the build pulls.
+            NAME=${BASH_REMATCH[1]}
+            PINNED=${BASH_REMATCH[2]}
+            if [[ "${NAME##*/}" == *:* ]]; then
+              NAME=${NAME%:*}
+            fi
+            DIGEST=$(index_digest "$NAME@$PINNED")
+            if [ "$DIGEST" != "$PINNED" ]; then
+              echo "$NAME@$PINNED resolves to $DIGEST." >&2
+              exit 1
+            fi
+          elif [[ "$BASE" != *@* && "${BASE##*/}" =~ ^[^:]+:[^:]+$ ]]; then
+            NAME=${BASE%:*}
+            DIGEST=$(index_digest "$BASE")
+          else
+            echo "The base '$BASE' is neither <image>:<tag> nor <image>@sha256:<digest>." >&2
+            exit 1
+          fi
+          REFS+=("$NAME@$DIGEST")
+          {
+            echo "images<<EOF"
+            for ref in "${REFS[@]}"; do
+              for platform in ${PLATFORMS//,/ }; do
+                echo "$ref $platform"
+              done
+            done
+            echo "EOF"
+          } | tee -a "$GITHUB_OUTPUT"
+
+      # A pull request opened with GITHUB_TOKEN starts no pull_request workflow, so ci-result would
+      # never report on it.
+      - name: Create the pull request token
+        id: token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.TRIVYIGNORE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.TRIVYIGNORE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Refresh the .trivyignore.yaml exceptions
+        uses: leinardi/gh-composite-actions/trivyignore-refresh@653088eb158889f64905968d2a1a11d42436d5f4 # v1.6.0
+        with:
+          github-token: ${{ steps.token.outputs.token }}
+          images: ${{ steps.images.outputs.images }}
+          window-days: "10"
+          extend-days: "30"
+          commit-message: "ci(release): refresh the expiring Trivy exceptions"
 
   dependencies:
     runs-on: ubuntu-latest
