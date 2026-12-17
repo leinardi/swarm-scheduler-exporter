@@ -41,9 +41,8 @@ and need no Docker: the toolchain pins and Trivy never pinned (`toolchain.rs`), 
 frontend, its five stages and their tag-pinned bases (`dockerfiles.rs`), the Docker SDK boundary
 (`docker_boundary.rs`), the workspace lints (`workspace_lints.rs`), the rust-common pins
 (`rust_common_pins.rs`), one package per crate at rust-common's boundary, taken through its
-re-export (`rust_common_boundary.rs`), and which CI jobs a change may skip (`ci_gates.rs`: the
-`scripts/ci-changes.sh` decision on scratch merge commits, `scripts/ci-result.sh`, and the
-workflow wiring between them).
+re-export (`rust_common_boundary.rs`), and which CI jobs a change may skip (`ci_gates.rs`: the rules
+in `.github/ci-changes.rules`, and the workflow wiring that applies them).
 
 Integration tests (a throwaway DinD Swarm on your Docker daemon, privileged containers required; see
 [`CONTRIBUTING.md`](CONTRIBUTING.md#integration-tests)):
@@ -222,12 +221,13 @@ The ones to keep in mind while writing code:
   health from the poller itself.
 - **No gate passes on nothing, and only `changes` decides a skip.** A CI job may be skipped only
   when the changed paths of the checked-out merge commit cannot affect it, as decided by
-  `scripts/ci-changes.sh` (`ci.yaml`'s `changes` job, `integration.yaml`'s `changes` step). It
-  fails closed: an unknown path, a diff it cannot establish, or a missing or malformed decision
-  runs everything, and `ci-result` accepts a skip only on an explicit `false` from `changes`.
-  Pushes to `master` skip nothing but the advisories (`audit`), which the release's own `audit`
-  job and the weekly scan run. A path added to its documentation list must be one no build,
-  test, image or integration job reads.
+  gh-composite-actions' `ci-changes` with the base commit's `.github/ci-changes.rules` (`ci.yaml`'s
+  `changes` job, `integration.yaml`'s `changes` step). It fails closed: a path no rule matches, a
+  diff it cannot establish, a change of the rules themselves, or a missing or malformed decision
+  runs everything, and `ci-result` accepts a skip only on an explicit `false` from `changes`. Pushes
+  to `master` skip nothing but the advisories (`audit`), which the release's own `audit` job and the
+  weekly scan run. A path given a `none` rule must be one no build, test, image or integration job
+  reads, and a new top-level file needs a rule.
 
 ## Conventions worth knowing
 
@@ -265,9 +265,9 @@ Run before considering an edit done. `make check` applies to every row.
 | `deployments/docker/Dockerfile`, `droast.toml`, `deployments/docker/Dockerfile.dockerignore` | `cargo test -p meta --test dockerfiles --test toolchain` (droast runs in `make check`); gh-composite-actions' `check-pinned-bases/check-pinned-bases.sh --tag-only dhi.io deployments/docker/Dockerfile`; `make rust-release-binaries`, then `make image-build-test`, and with QEMU `make image-build-test IMAGE_PLATFORM=linux/arm64 IMAGE_TEST_TIER=reduced`; `make docker-build` (all need a `dhi.io` login) |
 | `scripts/image-test.sh`, the Makefile's `RUST_RELEASE_*` settings | `make rust-release-binaries`, then `make image-build-test` (and the arm64 run above); keep `docs/internal/release.md#what-ci-proves` true |
 | `.trivyignore.yaml` | every entry scoped to paths or purls, with a statement and an `expired_at`; scan the prebuilt image with the latest Trivy as `trivy-gate` runs it (`--ignore-unfixed --severity HIGH,CRITICAL --ignorefile .trivyignore.yaml`) |
-| `.github/workflows/**`, `.github/dependabot.yml` | `pre-commit run actionlint --all-files`, `cargo test -p meta --test toolchain --test dockerfiles`; reason through each trigger the workflow has (pull request, fork pull request, push, dispatch, schedule); for `release.yaml`, keep `docs/internal/release.md` in step and dispatch a dry run once CI passed on the commit; for `ci.yaml`'s `image` job, keep `docs/internal/release.md#what-ci-proves` true |
+| `.github/workflows/**`, `.github/dependabot.yml` | `pre-commit run actionlint --all-files`, `cargo test -p meta --test toolchain --test dockerfiles --test ci_gates`; reason through each trigger the workflow has (pull request, fork pull request, push, dispatch, schedule); for `release.yaml`, keep `docs/internal/release.md` in step and dispatch a dry run once CI passed on the commit; for `ci.yaml`'s `image` job, keep `docs/internal/release.md#what-ci-proves` true |
 | `.pre-commit-config.yaml`, `Makefile`, `.mk/**` | `cargo test -p meta --test toolchain`, `make help` |
-| `scripts/ci-changes.sh`, `scripts/ci-result.sh` | `cargo test -p meta --test ci_gates`; `pre-commit run shellcheck --files <file>`; keep the skip invariant above and `docs/internal/release.md#required-checks` true |
+| `.github/ci-changes.rules` | `cargo test -p meta --test ci_gates`; keep the skip invariant above and `docs/internal/release.md#required-checks` true |
 | `scripts/check-license-headers.sh` | `pre-commit run check-license-headers --all-files` |
 | `meta/**` | `cargo test -p meta` |
 | `**/*.md` | `pre-commit run lychee markdownlint-cli2 --files <file>`; prose wraps at 100 columns |
@@ -293,14 +293,14 @@ Shared by every `leinardi/*` repository.
   warm-up uses `<name>-${{ github.ref }}`, never a static group. The release uses the one
   `release` group and is never cancelled.
 - **Caches:** the default branch is the only writer, because every pull request can restore its
-  caches and the default branch cannot restore a pull request's. The pre-commit cache is saved
-  only by `pre-commit-warmup.yaml`; CI restores it with `actions/cache/restore` under the same key,
+  caches and the default branch cannot restore a pull request's. The pre-commit cache is saved only
+  by `pre-commit-warmup.yaml`; CI restores it with `actions/cache/restore` under the same key,
   `pre-commit|<OS>|<resolved Python version>|<hash of .pre-commit-config.yaml>`, so CI sets up the
-  warm-up's `python_version` and installs its pre-commit version. The Rust cache is
-  `Swatinem/rust-cache` with `shared-key: ci`, saved on `master` only (the `image` job under its
-  own `key: static`, `integration.yaml` under `key: integration`); the release writes its own,
-  `prefix-key: release`. No image build uses a layer cache: the prebuilt target is the base plus
-  one COPY.
+  warm-up's exact `python_version` (`ci_gates.rs`) and installs its pre-commit version. The Rust
+  cache is `Swatinem/rust-cache` with `shared-key: ci`, saved on `master` only (the `image` job
+  under `ci-static`, `integration.yaml` under `ci-integration`; one writer each, and never a `key`
+  beside `shared-key`, which the action ignores); the release writes its own, `prefix-key: release`.
+  No image build uses a layer cache: the prebuilt target is the base plus one COPY.
 - **pre-commit** is pinned to the same version in CI, the warm-up and the
   `gha-pre-commit-reviewdog-actions` jobs (their `pre-commit-version` input).
 - **Release:** `release.yaml` is a `workflow_dispatch` with an optional `version` and a `dry_run`,

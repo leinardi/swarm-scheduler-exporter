@@ -1,0 +1,50 @@
+# What a changed path needs in CI, for gh-composite-actions' ci-changes: <outputs> <glob>, the first
+# match wins, and * matches / too. code runs the rust, image and integration jobs, deps the advisory
+# audit. A path no rule matches runs everything (meta/tests/ci_gates.rs).
+
+# What make rust-deny reads: the graph, its policy, the make targets, the toolchain, the workflow.
+code,deps  Cargo.lock
+code,deps  Cargo.toml
+code,deps  */Cargo.toml
+code,deps  deny.toml
+code,deps  Makefile
+code,deps  .mk/*
+code,deps  .cargo/*
+code,deps  rust-toolchain.toml
+code,deps  scripts/bootstrap-mk-common.sh
+code,deps  .github/workflows/ci.yaml
+
+# Documentation and the site's own files, which no build, test, image or integration job reads.
+none       docs/*
+none       *.md
+none       .agents/*
+none       .serena/*
+none       LICENSE
+none       .coderabbit.yaml
+none       zensical.toml
+none       overrides/*
+none       tools/docs/*
+
+code       src/*
+code       tests/*
+code       testenv/*
+code       meta/*
+code       scripts/*
+code       deployments/*
+code       .github/*
+code       .claude/*
+code       .idea/*
+code       .pre-commit-config.yaml
+code       clippy.toml
+code       rustfmt.toml
+code       droast.toml
+code       .trivyignore.yaml
+code       .dclintrc
+code       .editorconfig
+code       .gitattributes
+code       .gitignore
+code       .markdownlint-cli2.yaml
+code       .prettierignore
+code       .prettierrc.json
+code       .yamllint.yaml
+code       checkmake.ini
