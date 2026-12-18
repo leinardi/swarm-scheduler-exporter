@@ -44,7 +44,8 @@ frontend, its five stages and their tag-pinned bases (`dockerfiles.rs`), the Doc
 re-export (`rust_common_boundary.rs`), which CI jobs a change may skip (`ci_gates.rs`: the rules
 in `.github/ci-changes.rules`, and the workflow wiring that applies them), and that the release
 compiles its binaries in a job with no write access and publishes from one that builds nothing
-(`release.rs`, which runs the release's assembling step and needs `jq`).
+(`release.rs`: repo-meta's `release` checks with this repository's jobs and steps, which run the
+release's assembling step and need `jq`).
 
 Integration tests (a throwaway DinD Swarm on your Docker daemon, privileged containers required; see
 [`CONTRIBUTING.md`](CONTRIBUTING.md#integration-tests)):
@@ -144,7 +145,7 @@ server, the `process_*` collector), testenv-core (the harness's generic half) an
 meta-tests' checks). The exporter keeps only what is its own. `make rust-pin-bump TAG=vX.Y.Z`
 moves the pin, and the line below, and checks that only rust-common moved in `Cargo.lock`.
 
-The current pin is `v4.1.0`. <!-- rust-pin-current -->
+The current pin is `v4.2.0`. <!-- rust-pin-current -->
 
 - Where this exporter behaves differently from another project, the difference is a parameter of
   the shared crate, passed from here, never a fork of the code into this repository.
