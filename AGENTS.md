@@ -44,7 +44,8 @@ frontend, its five stages and their tag-pinned bases (`dockerfiles.rs`), the Doc
 re-export (`rust_common_boundary.rs`), which CI jobs a change may skip (`ci_gates.rs`: the rules
 in `.github/ci-changes.rules`, and the workflow wiring that applies them), and that the release
 compiles its binaries in a job with no write access and publishes from one that builds nothing
-(`release.rs`, which runs the release's assembling step and needs `jq`).
+(`release.rs`: repo-meta's `release` checks with this repository's jobs and steps, which run the
+release's assembling step and need `jq`).
 
 Integration tests (a throwaway DinD Swarm on your Docker daemon, privileged containers required; see
 [`CONTRIBUTING.md`](CONTRIBUTING.md#integration-tests)):
