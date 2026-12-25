@@ -73,4 +73,7 @@ here are immutable, so the order of the release job is the safety property:
   Trivy pin or an exception anywhere else is a finding.
 - Workflow tokens are `contents: read` at the top of every workflow, and a job asks for more only
   with a comment saying why. Every action is pinned to a full commit SHA and every image a
-  workflow runs to an index digest; a new floating `@v…` or `:tag` is a finding.
+  workflow runs to an index digest; a new floating `@v…` or `:tag` is a finding. The one exception is
+  `ai-review.yaml`: it calls [ai-code-review](https://github.com/leinardi/ai-code-review)'s two
+  reusable workflows at `@v1`, on `pull_request_target`, and checks out and runs no code of the pull
+  request. Any other use of either is a finding.

@@ -122,7 +122,8 @@ Three workspace members, listed explicitly in the root `Cargo.toml`, all under t
   `conventional-commits` and the `ci-result` aggregator; the reviewdog jobs on pull requests),
   `integration.yaml` (the DinD Swarm suite, required by name), `release.yaml` (`guard`,
   `ci-green`, `audit`, `build`, `release`; [`docs/internal/release.md`](docs/internal/release.md)),
-  `scheduled-scan.yaml` and `pre-commit-warmup.yaml`. Shared steps come from
+  `scheduled-scan.yaml`, `pre-commit-warmup.yaml` and `ai-review.yaml`
+  ([Pull request reviews](#pull-request-reviews)). Shared steps come from
   [gh-composite-actions](https://github.com/leinardi/gh-composite-actions), pinned by SHA.
   `.trivyignore.yaml` holds the scans' accepted findings.
 - `docs/` — the user-facing reference the README links to (`metrics.md`, `configuration.md`,
@@ -283,6 +284,29 @@ To work on a shared crate from here, add an uncommitted
 `<name> = { path = "../rust-common/crates/<name>" }` line per rust-common crate the workspace uses
 (Cargo resolves two copies otherwise), and remove it before committing: CI cannot see the path.
 
+## Pull request reviews
+
+[ai-code-review](https://github.com/leinardi/ai-code-review) reviews every pull request with Claude
+(`.github/workflows/ai-review.yaml`, settings in `.ai-code-review.yaml`; the versions on `master`
+count). The App `leinardi-ai-review-public` posts the results. It replaces CodeRabbit: do not comment
+`@coderabbitai` any more.
+
+- **It starts by itself** when a pull request is opened, marked ready or pushed to. Comment `/review`,
+  with nothing else in the comment, to get a review again or after a failed one. Every review uses the
+  maintainer's Claude plan, so push finished work, not every small step.
+- **One comment is the summary**, edited after each round: the result, the open findings and a prompt
+  with all of them. New findings on the diff also get inline comments. Older reviews are hidden.
+- **Check each finding against the code.** Fix it, or answer in its conversation why it does not hold:
+  the next round reads the answer. Conversations about fixed findings are resolved automatically.
+- **The required check `ai-code-review (master)`** is green when nothing blocks the merge, yellow while
+  there is no result, and red for blocking findings or a failed review; its text gives the reason.
+- **Approvals:** the App approves the maintainer's pull requests when nothing blocks them. It never
+  approves those of bots, such as Dependabot, or from forks: they get the comment, the check and,
+  where something blocks, a request for changes, and the maintainer decides. A fork's pull request
+  needs a `/review` from the maintainer for each commit.
+- A push makes the approval outdated, and a pull request has to be up to date with `master`: update
+  it once, right before the merge.
+
 ## GitHub conventions
 
 Shared by every `leinardi/*` repository.
@@ -291,7 +315,11 @@ Shared by every `leinardi/*` repository.
   Every checkout that pushes nothing sets `persist-credentials: false`; the release's checkout
   sets it too, and its tag push passes the token to that one `git push`. Every job that holds a
   write permission or `id-token` runs in the `release` environment, except the Pages deploy
-  (`docs.yaml`), which runs in `github-pages`, held to `master` the same way.
+  (`docs.yaml`), which runs in `github-pages`, held to `master` the same way, and the `resolve` job
+  of `ai-review.yaml`, which calls a reusable workflow and so can name no environment.
+- **Pins:** actions and reusable workflows are pinned by commit SHA. The one exception is
+  ai-code-review's two reusable workflows in `ai-review.yaml`, which stay at `@v1`: it is the
+  maintainer's own, and its releases are to arrive without a pull request here.
 - **Concurrency:** CI (and `integration.yaml`) groups a pull request's runs by
   `${{ github.workflow }} @ <head label>` and cancels the older one; every other run (a push to
   the default branch, a dispatch) gets its own group, `${{ github.run_id }}`, because GitHub keeps
