@@ -1,9 +1,10 @@
 # Image, release and CI invariants — swarm-scheduler-exporter
 
-Back to [SKILL.md](../SKILL.md). These items belong to its "Endpoint and image hardening" invariants.
-Walk them when the diff touches `deployments/docker/**`, `.trivyignore.yaml`,
-`.github/workflows/**`, `scripts/image-test.sh`, the Makefile's `RUST_RELEASE_*` settings, the
-shared `.mk/rust-release.mk` or `.mk/image.mk`, or `docs/internal/release.md`.
+Back to [SKILL.md](../SKILL.md). These items belong to its "Endpoint and image hardening"
+invariants. Walk them when the diff touches `deployments/docker/**`, `.trivyignore.yaml`,
+`.github/workflows/**`, `.github/ci-changes.rules`, `scripts/image-test.sh`, the Makefile's
+`RUST_RELEASE_*` settings, the shared `.mk/rust-release.mk` or `.mk/image.mk`, or
+`docs/internal/release.md`.
 
 ## The image
 
@@ -13,8 +14,9 @@ shared `.mk/rust-release.mk` or `.mk/image.mk`, or `docs/internal/release.md`.
   to follow by digest: the build stage (`dhi.io/rust:…-debian13-dev`) and the shared `base` stage
   (`dhi.io/static:…`). The `# syntax=` frontend line is pinned by tag and index digest. A base on
   `latest` or with no tag, a digest pin on a dhi.io base, a frontend without a digest, a build-stage
-  Rust release that differs from `rust-toolchain.toml` and the workflows' toolchain steps (patch
-  included), or a zig, cargo-zigbuild or `rust-std` download without its sha256 check, is a finding.
+  Rust release that differs from `rust-toolchain.toml` (patch included; the workflows install that
+  file's release and name none of their own), or a zig, cargo-zigbuild or `rust-std` download
+  without its sha256 check, is a finding.
 - Two targets share the `base` stage, which sets the explicit `USER 65532:65532` (never root, so
   the uid is pinned in the Dockerfile rather than inherited from the base image's default), the
   port, the `--healthcheck` `HEALTHCHECK` and the entrypoint: `runtime`, the default, whose build
@@ -41,10 +43,16 @@ here are immutable, so the order of the release job is the safety property:
   `image` job builds the release binaries with `make rust-release-binaries` and the `prebuilt`
   target from them, and runs the full image suite on amd64 and the reduced one on arm64
   (`docs/internal/release.md`, "What CI proves"). A change that weakens CI's `image` or `rust` job,
-  or the integration suite, or lets one skip on a push, weakens the release and is a finding. So is
-  a skip decided anywhere but by `ci-changes` with `.github/ci-changes.rules`, a skip condition that
-  runs nothing on a missing or malformed decision, or a path under a `none` rule that code or tests
-  read.
+  or the integration suite, or lets one skip on a push, weakens the release and is a finding.
+- Only gh-composite-actions' `ci-changes` decides that a CI job may skip (`ci.yaml`'s `changes` job,
+  `integration.yaml`'s `changes` step), from the merge commit the run checked out and the base's
+  `.github/ci-changes.rules`, and it fails closed: a path no rule matches, a diff it cannot
+  establish, a change of the rules themselves, or a missing or malformed decision runs everything.
+  `ci-result` accepts a skip only on an explicit, lowercase `false`, and a push skips nothing but
+  the advisory `audit`, which the release's own `audit` job and the weekly scan run. A skip decided
+  anywhere else, a condition that skips on a missing decision, an `integration` job that can be
+  skipped as a whole (a required check read as passing), or a path under a `none` rule that code,
+  tests, the image or the integration suite read, is a finding.
 - The binaries are compiled only in the `build` job, with `contents: read`, no `release`
   environment, no secret and no registry login, and a cache only that job writes. The `release` job
   compiles nothing (no cargo, zig, npm or make, no image target but `prebuilt`) and restores no

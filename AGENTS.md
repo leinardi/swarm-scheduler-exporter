@@ -37,15 +37,12 @@ make docker-run           # runs the image locally (read-only, no capabilities),
 ```
 
 The meta-tests (`meta/tests/`, `cargo test -p meta`) check the repository rather than the exporter,
-and need no Docker: the toolchain pins and Trivy never pinned (`toolchain.rs`), the Dockerfile's
-frontend, its five stages and their tag-pinned bases (`dockerfiles.rs`), the Docker SDK boundary
-(`docker_boundary.rs`), the workspace lints (`workspace_lints.rs`), the rust-common pins
-(`rust_common_pins.rs`), one package per crate at rust-common's boundary, taken through its
-re-export (`rust_common_boundary.rs`), which CI jobs a change may skip (`ci_gates.rs`: the rules
-in `.github/ci-changes.rules`, and the workflow wiring that applies them), and that the release
-compiles its binaries in a job with no write access and publishes from one that builds nothing
-(`release.rs`: repo-meta's `release` checks with this repository's jobs and steps, which run the
-release's assembling step and need `jq`).
+and need no Docker; the head of each file says what it holds: the pins, and Trivy never pinned
+(`toolchain.rs`), the Dockerfile (`dockerfiles.rs`), the Docker SDK boundary (`docker_boundary.rs`),
+the workspace lints (`workspace_lints.rs`), the rust-common pins (`rust_common_pins.rs`), one
+package per crate at rust-common's boundary (`rust_common_boundary.rs`), which CI jobs a change may
+skip (`ci_gates.rs`), and a release that compiles in a job with no write access and publishes from
+one that builds nothing (`release.rs`, which needs `jq`).
 
 Integration tests (a throwaway DinD Swarm on your Docker daemon, privileged containers required; see
 [`CONTRIBUTING.md`](CONTRIBUTING.md#integration-tests)):
@@ -64,15 +61,12 @@ cargo test --lib collector::reconciler -- --nocapture
 cargo test --test engine_wire
 ```
 
-The Makefile pulls shared snippets from `leinardi/make-common@v1` into `.mk/` on first run,
-`rust.mk` (the `rust-*` targets and `verify-rust`), `rust-release.mk` (the static release binaries,
-`rust-release-binaries` and `rust-release-checksums`) and `image.mk` (the prebuilt image and its
-tests) among them; the Makefile sets their knobs (`RUST_STAMP_PREFIX`, `RUST_RUN_BIN`, and with `:=`
-the release's zig, cargo-zigbuild and `rust-std` pins and digests, triples, shipped platforms and
-output directory, which `meta/tests/toolchain.rs` checks against their copies). To refresh:
-`make mk-common-update`. Project targets live in the local `.mk/*.mk` files listed in
-`MK_LOCAL_FILES` (`docker-socket-run.mk`, `audit-deps.mk`, `integration-test.mk`, `verify.mk`),
-never as recipes in the Makefile.
+The Makefile pulls shared snippets from `leinardi/make-common@v1` into `.mk/` on first run and sets
+their variables; `make mk-common-update` refreshes them. Its `RUST_RELEASE_*` settings, always set
+with `:=`, are the record of the release's pins, and `meta/tests/toolchain.rs` checks the copies in
+the Dockerfile and the workflows against them. Project targets live in the local `.mk/*.mk` files
+listed in `MK_LOCAL_FILES` (`docker-socket-run.mk`, `audit-deps.mk`, `integration-test.mk`,
+`verify.mk`), never as recipes in the Makefile.
 
 ## Layout
 
@@ -113,22 +107,22 @@ Three workspace members, listed explicitly in the root `Cargo.toml`, all under t
   and the integration suite's runner and tests under `testenv/tests/integration`.
 - `meta/` — the meta-tests, which check the repository rather than the exporter by running
   repo-meta's checks with this repository's parameters.
-- `deployments/docker/` — the Dockerfile (`dhi.io` bases pinned by tag, deliberately not by
-  digest: dhi.io rebuilds its tags too often; the `# syntax` frontend by digest; two targets on one
-  `base` stage: `runtime`, the default, whose build stage cross-compiles a static musl binary with
-  cargo-zigbuild, and `prebuilt`, which COPYs the release binary from the `dist` build context),
-  compose examples and the socket-proxy allowlist.
+- `deployments/docker/` — the Dockerfile (`dhi.io` bases pinned by tag, deliberately not by digest;
+  two targets on one `base` stage: `runtime`, the default, which compiles the binary itself, and
+  `prebuilt`, which CI and the release build and which COPYs the release binary), compose examples
+  and the socket-proxy allowlist.
 - `.github/workflows/` — `ci.yaml` (`pre-commit-all`, `changes`, `rust`, `image`, `audit`,
   `conventional-commits` and the `ci-result` aggregator; the reviewdog jobs on pull requests),
-  `integration.yaml` (the DinD Swarm suite, required by name), `release.yaml` (`guard`,
-  `ci-green`, `audit`, `build`, `release`; [`docs/internal/release.md`](docs/internal/release.md)),
-  `scheduled-scan.yaml`, `pre-commit-warmup.yaml` and `ai-review.yaml`
+  `integration.yaml` (the DinD Swarm suite, required by name), `release.yaml` (`guard`, `ci-green`,
+  `audit`, `build`, `release`; [`docs/internal/release.md`](docs/internal/release.md)), `docs.yaml`
+  (the documentation site), `scheduled-scan.yaml`, `pre-commit-warmup.yaml` and `ai-review.yaml`
   ([Pull request reviews](#pull-request-reviews)). Shared steps come from
   [gh-composite-actions](https://github.com/leinardi/gh-composite-actions), pinned by SHA.
   `.trivyignore.yaml` holds the scans' accepted findings.
-- `docs/` — the user-facing reference the README links to (`metrics.md`, `configuration.md`,
-  `deployment.md`, `operations.md`, `alerts.md`, `migration.md`), and `internal/release.md`: how a release
-  is cut and recovered, and what CI proves for it.
+- `docs/` — the user-facing pages (`metrics.md`, `configuration.md`, `deployment.md`,
+  `operations.md`, `alerts.md`, `migration.md` and others), published as a Zensical site
+  (`zensical.toml`, `overrides/`, `tools/docs/`), and `internal/release.md`, which is not: how a
+  release is cut and recovered, and what CI proves for it.
 - `.license-headers.conf` — which files carry the licence header and its text, for make-common's
   `check-license-headers` hook.
 - `scripts/` — `image-test.sh` (the image tests in three tiers: CI's full amd64 and reduced arm64
@@ -158,18 +152,11 @@ The current pin is `v4.2.0`. <!-- rust-pin-current -->
   fail at the boundary with E0277 or E0308; `meta/tests/rust_common_boundary.rs` holds each to one
   package (CI runs it before the build). The one exception is testenv's tokio-util, for the `io`
   feature the re-export lacks.
-- The parameters this exporter passes (`docs/migration.md` lists what differs from 1.x
-  and 2.x):
-  the exposition (prometheus-client's OpenMetrics text, `process_*` from service-kit's
-  `process-metrics`; Q2); the server's header-read (5s) and write-stall (15s) timeouts and the
-  `http listen:` prefix (Q13);
-  docker-client's `User-Agent` `swarm-scheduler-exporter/<version>` (Q11) and 30s
-  response-header timeout (`RESPONSE_HEADER_TIMEOUT`); the log flags (Q4:
-  `--log-format` text|json, `--log-level` debug|info|warn|error, an unknown value refused by clap),
-  installed once through `tracing_setup::build` and `install_global`; `lazy_shutdown_signal`, whose
-  handlers are installed only once the shutdown watch first polls it, so a signal during startup
-  still terminates the process; the `buildinfo!`
-  defaults `dev`, `none` and `unknown`, an empty stamp kept.
+- The parameters this exporter passes are deliberate. `docs/migration.md` lists most by Q number
+  (the exposition Q1 and Q2, the log flags Q4, the `User-Agent` Q11, the server's timeouts and the
+  `http listen:` prefix Q13); comments in the code explain the others: `RESPONSE_HEADER_TIMEOUT` in
+  `src/docker/mod.rs`, the lazy shutdown signal in `src/main.rs` and the stamps' defaults in
+  `src/version.rs`.
 - Two workspace policies are the exporter's own: `panic = "unwind"` (the reconciler recovers a
   panicking step; see the invariants) and `unsafe_code = "forbid"`, with no exemption.
 
@@ -191,14 +178,11 @@ The full list, with what counts as a finding, is in `.agents/skills/adversarial-
 The ones to keep in mind while writing code:
 
 - **Read-only against Docker, enforced in code.** A `:ro` socket bind does not make the API
-  read-only. `DockerApi` exposes list, inspect and events calls only, and `src/docker` makes
-  only the bollard read calls (the version negotiation's `GET /version` included), with
-  `docker-client`'s `attach` feature off.
-  `meta/tests/docker_boundary.rs` holds it there: no manifest enables that feature, only
-  `src/docker` names the crate (and bollard, as `docker_client::bollard`) and builds no request of
-  its own, the calls are only reads whose sections the shipped socket-proxy allowlist grants, and
-  bollard (which the harness creates and removes things with) is declared directly by no
-  manifest: the harness takes it through testenv-core, outside the exporter package.
+  read-only. `DockerApi` exposes list, inspect and events calls only; `src/docker` alone names
+  `docker-client` (and bollard, as `docker_client::bollard`), with its `attach` feature off, builds
+  no request of its own and makes only the read calls the shipped socket-proxy allowlist grants; and
+  no manifest declares bollard, which the harness, outside the exporter package, takes through
+  testenv-core. `meta/tests/docker_boundary.rs` holds all of it.
 - **Metrics are the public contract.** A renamed metric or a changed label set updates
   `docs/metrics.md` (and any alert example in `docs/alerts.md`) in the same change. No label fed
   by an unbounded value.
@@ -212,45 +196,37 @@ The ones to keep in mind while writing code:
   (`reconciler/recover.rs`), logs `reconciler recovered from panic` and requests a resync, which
   is why the release profile keeps `panic = "unwind"`.
 - **Bounded work.** Bounded dirty-key set, bounded inspects per cycle, retries with delays, every
-  request under `with_docker_timeout`, and no map keyed by an external ID without an eviction
-  path.
-- **The clock is injected.** `clippy.toml` bans `Timestamp::now`, `ZonedDateTime::now`,
-  `SystemTime::now` and `std::time::Instant::now`; the time comes from the `Clock` trait, so tests
-  drive it with tokio's paused clock. The time comes only through `clock::Clock`; the one
-  wall-clock read is clock's `SystemClock`, in rust-common, so the exporter has no
-  `disallowed_methods` exemption for it.
+  request under a deadline (`with_docker_timeout`, or the container poll's own bounds), and no map
+  keyed by an external ID without an eviction path.
+- **The clock is injected.** The time comes only through `clock::Clock`, so tests drive it with
+  tokio's paused clock. `clippy.toml` bans the direct reads (`Timestamp::now`, `ZonedDateTime::now`,
+  `SystemTime::now`, `std::time::Instant::now`), and the exporter has no exemption.
 - **No child process.** `clippy.toml` also bans `std::process::Command::new` and
   `tokio::process::Command::new`: the exporter spawns nothing. The tests, meta-tests and harness
   functions that run a program carry an `#[expect(clippy::disallowed_methods, reason = "...")]`
   each.
 - **Health means published data.** The health snapshot is evaluated at scrape time; nothing marks
   health from the poller itself.
-- **No gate passes on nothing, and only `changes` decides a skip.** A CI job may be skipped only
-  when the changed paths of the checked-out merge commit cannot affect it, as decided by
-  gh-composite-actions' `ci-changes` with the base commit's `.github/ci-changes.rules` (`ci.yaml`'s
-  `changes` job, `integration.yaml`'s `changes` step). It fails closed: a path no rule matches, a
-  diff it cannot establish, a change of the rules themselves, or a missing or malformed decision
-  runs everything, and `ci-result` accepts a skip only on an explicit `false` from `changes`. Pushes
-  to `master` skip nothing but the advisories (`audit`), which the release's own `audit` job and the
-  weekly scan run. A path given a `none` rule must be one no build, test, image or integration job
-  reads, and a new top-level file needs a rule.
+- **No gate passes on nothing, and only `changes` decides a skip.** gh-composite-actions'
+  `ci-changes` decides from the base commit's `.github/ci-changes.rules` which CI jobs a pull
+  request cannot affect, and it fails closed; a push to `master` skips nothing but the advisories
+  (`audit`). `ci_gates.rs` checks the wiring, and that every tracked file has a rule. No test can
+  judge the rule itself: a path with a `none` rule must be one no build, test, image or integration
+  job reads.
 
 ## Conventions worth knowing
 
-- The version strings come from `SWARM_SCHEDULER_EXPORTER_VERSION`, `_COMMIT` and `_DATE` at
-  compile time (`src/version.rs`, `service_kit::buildinfo!`); unset, they read `dev`, `none` and
-  `unknown`, and an empty one stays empty. `make rust-dist` and `make rust-run` set them from git;
-  `make rust-release-binaries` from rust.mk's `GIT_VERSION`, `GIT_COMMIT` and `BUILD_DATE`, which
-  the release sets to the tag, the commit's first seven characters and its commit date; and the
-  Dockerfile's build stage from its `VERSION`, `COMMIT` and `DATE` arguments, which also fill the
-  image labels. The binary has no `--version`: it logs them in its startup line and exports them as
-  `swarm_exporter_build_info`.
-- Lints are silenced only with `#[expect(lint, reason = "...")]`: `allow_attributes` is denied,
-  the reason is mandatory, and an `#[expect]` that stops firing fails the build.
+- The version strings come from `SWARM_SCHEDULER_EXPORTER_VERSION`, `_COMMIT` and `_DATE` at compile
+  time (`src/version.rs` has the defaults). `make rust-dist`, `make rust-run` and
+  `make rust-release-binaries` set them, and the Dockerfile's build stage from its `VERSION`,
+  `COMMIT` and `DATE` arguments. The binary has no `--version`: it logs them in its startup line and
+  exports them as `swarm_exporter_build_info`.
+- Lints are silenced only with `#[expect(lint, reason = "...")]`: `allow_attributes` is denied, the
+  reason is mandatory, and an `#[expect]` that stops firing fails the build. The reason, like that
+  of a `# shellcheck disable=` or a `# droast ignore=`, explains why the fix does not apply here,
+  not which lint fired.
 - Fixtures under `testdata/` are captures (Engine API objects, golden files); the whitespace
   pre-commit hooks skip them, so do not tidy them by hand.
-- A new `#[expect]`, `# shellcheck disable=` or `# droast ignore=` explains why the fix does not
-  apply here, not which lint fired.
 - An older test may carry its Go provenance (`/// Go: TestX`) as a doc comment; new tests do not
   need one, and sources name no Go source file.
 
@@ -277,7 +253,7 @@ Run before considering an edit done. `make check` applies to every row.
 | `.github/ci-changes.rules` | `cargo test -p meta --test ci_gates`; keep the skip invariant above and `docs/internal/release.md#required-checks` true |
 | `.license-headers.conf` | `pre-commit run check-license-headers --all-files --verbose` |
 | `meta/**` | `cargo test -p meta` |
-| `**/*.md` | `pre-commit run lychee markdownlint-cli2 --files <file>`; prose wraps at 100 columns |
+| `**/*.md` | `pre-commit run lychee --all-files`, `pre-commit run markdownlint-cli2 --files <file>`; prose wraps at 100 columns |
 
 To work on a shared crate from here, add an uncommitted
 `[patch."https://github.com/leinardi/rust-common"]` table to the root `Cargo.toml`, one
@@ -309,50 +285,46 @@ count). The App `leinardi-ai-review-public` posts the results. It replaces CodeR
 
 ## GitHub conventions
 
-Shared by every `leinardi/*` repository.
+What a change to the workflows and their settings has to keep.
 
-- **Jobs:** every job sets `timeout-minutes` (a composite action cannot time out its own steps).
-  Every checkout that pushes nothing sets `persist-credentials: false`; the release's checkout
-  sets it too, and its tag push passes the token to that one `git push`. Every job that holds a
-  write permission or `id-token` runs in the `release` environment, except the Pages deploy
-  (`docs.yaml`), which runs in `github-pages`, held to `master` the same way, and the `resolve` job
-  of `ai-review.yaml`, which calls a reusable workflow and so can name no environment.
+- **Jobs:** every job with steps of its own sets `timeout-minutes` (a composite action cannot time
+  out its own steps); one that calls a reusable workflow cannot. Every checkout that pushes nothing
+  sets `persist-credentials: false`; the release's checkout sets it too, and its tag push passes the
+  token to that one `git push`. A job that publishes runs in an environment held to `master`: the
+  `release` job in `release`, the Pages deploy (`docs.yaml`) in `github-pages`. The other write
+  permissions are the reviewdog jobs' `pull-requests: write` (`ci.yaml`), and those of two jobs that
+  call a reusable workflow and so can name no environment: `resolve` (`ai-review.yaml`) and the
+  warm-up's `actions: write`.
 - **Pins:** actions and reusable workflows are pinned by commit SHA. The one exception is
   ai-code-review's two reusable workflows in `ai-review.yaml`, which stay at `@v1`: it is the
   maintainer's own, and its releases are to arrive without a pull request here.
-- **Concurrency:** CI (and `integration.yaml`) groups a pull request's runs by
-  `${{ github.workflow }} @ <head label>` and cancels the older one; every other run (a push to
-  the default branch, a dispatch) gets its own group, `${{ github.run_id }}`, because GitHub keeps
-  one pending run per group and the release gate needs CI on the exact commit (see `ci.yaml`). A
-  warm-up uses `<name>-${{ github.ref }}`, never a static group. The release uses the one
-  `release` group and is never cancelled.
+- **Concurrency:** CI and `integration.yaml` group a pull request's runs by
+  `${{ github.workflow }} @ <head label>` and cancel the older one; every other run gets its own
+  group, `${{ github.run_id }}`, because the release gate needs CI on the exact commit (see
+  `ci.yaml`). A warm-up uses `<name>-${{ github.ref }}`, never a static group. A release (a
+  dispatch, or a push that merges a Dependabot pull request) uses the one `release` group and is
+  never cancelled.
 - **Caches:** the default branch is the only writer, because every pull request can restore its
-  caches and the default branch cannot restore a pull request's. The pre-commit cache is saved only
-  by `pre-commit-warmup.yaml`; CI restores it with `actions/cache/restore` under the same key,
-  `pre-commit|<OS>|<resolved Python version>|<hash of .pre-commit-config.yaml>`, so CI sets up the
-  warm-up's exact `python_version` (`ci_gates.rs`) and installs its pre-commit version. The Rust
-  cache is `Swatinem/rust-cache` with `shared-key: ci`, saved on `master` only (the `image` job
-  under `ci-static`, `integration.yaml` under `ci-integration`; one writer each, and never a `key`
-  beside `shared-key`, which the action ignores); the release's `build` job writes its own,
-  `prefix-key: release`.
-  No image build uses a layer cache: the prebuilt target is the base plus one COPY.
-- **pre-commit** is pinned to the same version in CI, the warm-up and the
-  `gha-pre-commit-reviewdog-actions` jobs (their `pre-commit-version` input).
-- **Release:** `release.yaml` is a `workflow_dispatch` with an optional `version` and a `dry_run`,
-  built from gh-composite-actions (`release-version`, `require-ci-green`, `release-mode`,
-  `toolchain-record`, `toolchain-recover`, `check-pinned-bases`, `trivy-gate`,
-  `binary-attestation-status`, `setup-zigbuild`, `setup-cargo-deny`). Its `build` job compiles the
-  binaries with `contents: read` and no secret; the `release` job, the only one that can write,
-  takes them by sha256 and runs no cargo, zig or make. svu derives the version from the commits only
-  when none is given, and is installed only then, so a version entered by hand releases even when
-  GitHub's release downloads fail. Trivy is never pinned: `trivy-gate` installs its latest release.
-  A push to `master` that merges a Dependabot pull request releases a patch on its own when only
-  Dependabot's work is unreleased and one commit is a `fix(deps)` (gh-reusable-workflows'
-  `dependabot-release` with `ecosystems: docker cargo`); every other push stops at that job.
+  caches. The pre-commit cache is saved only by `pre-commit-warmup.yaml`; CI restores it with
+  `actions/cache/restore` under the same key, so it sets up the warm-up's exact `python_version`
+  (`ci_gates.rs`) and installs its pre-commit version. Each `shared-key` of `Swatinem/rust-cache`
+  has one writer, saves on `master` only, and never has a `key` beside it, which the action ignores
+  (`ci_gates.rs` checks the first and the last). The release's `build` job writes its own cache
+  (`prefix-key: release`), and its `release` job restores none. No image build uses a layer cache.
+- **pre-commit** is one version everywhere: `pre-commit-all` writes it out, and the warm-up and the
+  `gha-pre-commit-reviewdog-actions` jobs take the default of the release they are pinned to.
+- **Release:** `release.yaml` is a `workflow_dispatch` with an optional `version` and a `dry_run`;
+  [`docs/internal/release.md`](docs/internal/release.md) is its contract. Its `build` job compiles
+  the binaries with `contents: read` and no secret; the `release` job, the only one that can write,
+  takes them by sha256 and runs no cargo, zig or make. svu is installed only when no version is
+  given, so a version entered by hand releases even when GitHub's release downloads fail. Trivy is
+  never pinned. A push to `master` that merges a Dependabot pull request can release a patch on its
+  own ([Dependabot releases](docs/internal/release.md#dependabot-releases)).
 - **Dependabot:** monthly, `cooldown: default-days: 7`, labels `dependencies` and `ci`, one group
-  per ecosystem. The shipped ecosystems use `fix(deps)`: `cargo` (with `prefix-development:
-  chore(deps)` and separate production and development groups) and `docker` (the runtime base's
-  tag); GitHub Actions and pre-commit use `chore(deps)`.
+  per ecosystem. The shipped ecosystems use `fix(deps)`: `cargo` (with
+  `prefix-development: chore(deps)` and separate production and development groups) and `docker`
+  (the runtime base's tag); GitHub Actions, pre-commit and `uv` (the documentation site's tools) use
+  `chore(deps)`.
 - **Issue and pull request templates:** keep the Step 1/2/3 structure of template-default, with
   this repository's project name, version command, environment block, snippet language and extra
   checkboxes. The pull request checklist always keeps the Conventional Commits and

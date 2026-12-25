@@ -51,12 +51,11 @@ These are the ways this exporter breaks that generic reviewers miss.
 
 ### Commit type matches whether it ships
 
-`svu` derives the release from the Conventional Commits since the last tag, and pull requests land
-as merge commits, so every commit in the range counts. A change to the binary or the image that
-users should receive typed `chore`, `docs`, `perf` or `refactor` never ships; tooling typed `fix`
-or `feat` cuts a release with nothing in it; a stray `!` cuts a major; and a word ending in `fix`
-or `feat` right before a colon anywhere in a subject counts as that type (`AGENTS.md`,
-`docs/internal/release.md`).
+Every commit in the range counts, not just the pull request's title (`AGENTS.md`, "Commit
+messages"). A change to the binary or the image that users should receive typed `chore`, `docs`,
+`perf` or `refactor` never ships; tooling typed `fix` or `feat` cuts a release with nothing in it; a
+stray `!` cuts a major; and a word ending in `fix` or `feat` right before a colon anywhere in a
+subject counts as that type.
 
 ### Read-only against Docker — enforced in code, not at runtime
 
@@ -69,20 +68,22 @@ through it. So the read-only property rests entirely on the code:
   without its `attach` feature, which exposes only list, inspect and events calls
   (nodes, services, a service inspect, tasks, containers, a container inspect, events), and
   through which all collector code reaches Docker;
-- `meta/tests/docker_boundary.rs`, which keeps docker-client to reads by refusing any
-  manifest that enables `attach`, lets only `src/docker` name the crate (and bollard, as
-  `docker_client::bollard`) and build no request of its own there, allows only the known read
-  calls (and the version negotiation) whose sections the shipped socket-proxy allowlist grants,
-  and keeps bollard (the harness's SDK, which creates and removes things) declared directly only
-  by `testenv` behind its `integration` feature, with none of bollard, testenv and
-  testenv-core named in the exporter package. A diff that loosens any of those rules, or reaches
-  Docker around the client, is a finding.
+- `meta/tests/docker_boundary.rs`, which keeps docker-client to reads by refusing any manifest that
+  enables `attach`, lets only `src/docker` name the crate (and bollard, as `docker_client::bollard`)
+  and build no request of its own there, allows only the known read calls (and the version
+  negotiation) whose sections the shipped socket-proxy allowlist grants, and keeps bollard (the
+  harness's SDK, which creates and removes things) out of every manifest: `testenv` takes it as
+  `testenv_core::bollard`, through testenv-core's `bollard` feature, which only testenv's
+  `integration` feature enables; the exporter package names none of bollard, testenv and
+  testenv-core. A diff that loosens any of those rules, or reaches Docker around the client, is a
+  finding.
 
 Critical:
 
 - a new client method that creates, updates, removes, kills, scales, restarts, prunes or
   otherwise changes anything, or a bollard call other than the reads the boundary test lists;
-- the exporter package depending on bollard, testenv or testenv-core in any dependency table;
+- the exporter package depending on bollard, testenv or testenv-core in any dependency table, or
+  any manifest declaring bollard directly;
 - docs claiming that `:ro` makes the socket read-only. The README's Security section says the
   exporter only *issues* read requests and that enforcing it needs a proxy; a diff that walks
   that back is a finding.
@@ -106,17 +107,17 @@ free-form strings) is a cardinality finding.
 
 ### Series lifecycle
 
-- Removing a resource **deletes** its series (`GaugeVec::delete`, `delete_service_series`);
+- Removing a resource **deletes** its series (`GaugeVec::delete_with`, `delete_service_series`);
   it never sets them to 0. A stale zero series tells dashboards the resource still exists. A
   service whose label identity changes (stack, name, mode, a custom label) has its old series
   deleted before the new ones appear.
 - A known state set (task states, update states, container states) is emitted exhaustively
   for every subject, zeros included, so absent series never mean "0".
 - A family that mirrors a dynamic set (`replicas_state`, `running_replicas`, `at_desired`,
-  `nodes_by_state`, `container_state`) is a snapshot collector: the whole set is built first
-  and published in one swap, so a scrape never sees it empty or half-written. A build error
-  keeps the previous set. Resetting a `GaugeVec` and setting it again is a finding: a scrape
-  can land in between.
+  `nodes_by_state`, `container_state`, `swarm_node_*`, `restart_policy`) is a snapshot collector:
+  the whole set is built first and published in one swap, so a scrape never sees it empty or
+  half-written. A build error keeps the previous set. Resetting a `GaugeVec` and setting it again is
+  a finding: a scrape can land in between.
 
 ### One owner for Swarm state
 
@@ -134,12 +135,11 @@ snapshot:
 - A generation (service, node, and the epoch for resyncs) is bumped when a change is
   *queued*, not when it is applied, so a queued, unapplied change already invalidates a poll.
   Moving a bump to apply time is a finding.
-- Readiness is the first completed resync: the replicas poller does not start and `/healthz`
-  stays `503` ("initial resync not completed", or "not a swarm manager" on a non-manager) until
-  then. The containers poller
-  (`--containers`) needs no resync and starts at once; making it wait is a finding (#140). A
-  resync fetches both the service list and the node list before mutating anything, and a failed
-  one mutates nothing.
+- Readiness is the first completed resync: the replicas poller does not start and `/healthz` stays
+  `503` ("initial resync not completed") until then; a daemon that is not a manager has its own
+  rules ("Health means published data" below). The containers poller (`--containers`) needs no
+  resync and starts at once; making it wait is a finding (#140). A resync fetches both the service
+  list and the node list before mutating anything, and a failed one mutates nothing.
 - A resync is requested on overflow, on retry exhaustion, on a recovered panic, on every
   event-stream reconnect and every `PERIODIC_RESYNC_INTERVAL`. Dropping any of these leaves the
   caches behind Docker with nothing to catch them up.
@@ -155,12 +155,12 @@ snapshot:
 ### A panic costs a step, not the process
 
 Each reconciler step runs under `catch_unwind` (`reconciler/recover.rs`), logs
-`reconciler recovered from panic` with the payload and a backtrace, and requests a
-rate-limited resync; `collector::must` panics on purpose for label values that do not fit their
-family, as the Prometheus client's `With` does, relying on that recovery. Findings: switching the
-release profile to `panic = "abort"`, a step that holds a lock or a half-applied change across
-the point where it can panic, a panic path that skips the resync, and a `catch_unwind` around
-code that is not a whole step.
+`reconciler recovered from panic` with the payload and a backtrace, and requests a rate-limited
+resync; `metrics::must` panics on purpose for label values that do not fit their family, as the
+Prometheus client's `With` does, relying on that recovery. Findings: switching the release profile
+to `panic = "abort"`, a step that holds a lock or a half-applied change across the point where it
+can panic, a panic path that skips the resync, and a `catch_unwind` around code that is not a whole
+step.
 
 ### The clock is injected
 
@@ -202,11 +202,13 @@ are omitted and the poll fails, so health turns red. Findings:
   `SERVICE_RETRY_DELAYS` and then dropped for a resync, and a failed resync or node refresh
   backs off up to `BACKOFF_MAX_DELAY`. A task per event, an unbounded channel, or a retry
   without a delay is a finding.
-- Every request/response Docker call runs under `with_docker_timeout`
-  (`DOCKER_REQUEST_TIMEOUT`, 15s) and the shutdown token. The event stream is the one
-  exception: it has no deadline and is cancelled per connection on reconnect and on shutdown.
-  Container enrichment shares one deadline per poll and at most `CONTAINERS_INSPECT_CAP` (300)
-  inspects, failures included.
+- Every request/response Docker call runs under a deadline and the shutdown token:
+  `with_docker_timeout` (`DOCKER_REQUEST_TIMEOUT`, 15s) for the Swarm calls,
+  `CONTAINERS_LIST_TIMEOUT` (5s) for the container list, and one deadline per poll
+  (`CONTAINERS_INSPECT_TIMEOUT`, 10s) shared by the container inspects, at most
+  `CONTAINERS_INSPECT_CAP` (300), failures included. The event stream is the one exception: only its
+  connect is bounded (`EVENTS_CONNECT_TIMEOUT`), and it is cancelled per connection on reconnect and
+  on shutdown.
 - No unbounded task spawning, and no map keyed by an external ID (service, node, container,
   task) without an eviction path when that resource disappears; that includes the
   reconciler's generation and retry maps.
@@ -214,14 +216,14 @@ are omitted and the poll fails, so health turns red. Findings:
 ### Health means published data
 
 The health snapshot (`src/collector/health.rs`) is evaluated at scrape time, by `/healthz` and by
-the `swarm_exporter_health` `GaugeFunc` alike. It is unhealthy until the first resync completes,
-until a poll has been published, when the last published poll is older than `max(3 × poll delay,
-30s)`, and when a requested resync has been outstanding for longer than that window. On a daemon
-that is not a Swarm manager (`Role::NotManager`) only two rules apply: without `--containers` it is
-unhealthy (`not a swarm manager`); with it, the container polls are checked for presence and
-freshness in the same window. A health signal
-set by the poller itself, a timestamp moved on a failed or partial publish, or a reason string
-in `docs/operations.md` that no longer matches the code is a finding.
+the `swarm_exporter_health` `ScrapeGauge` alike. It is unhealthy until the first resync completes,
+until a poll has been published, when the last published poll is older than
+`max(3 × poll delay, 30s)`, and when a requested resync has been outstanding for longer than that
+window. On a daemon that is not a Swarm manager (`Role::NotManager`) only two rules apply: without
+`--containers` it is unhealthy (`not a swarm manager`); with it, the container polls are checked for
+presence and freshness in the same window. A health signal set by the poller itself, a timestamp
+moved on a failed or partial publish, or a reason string in `docs/operations.md` that no longer
+matches the code is a finding.
 
 ### Endpoint and image hardening
 
@@ -235,31 +237,28 @@ in `docs/operations.md` that no longer matches the code is a finding.
 - The image runs the static base as an explicit non-root `USER`, with every dhi.io base pinned by
   tag; the release job publishes only the digest it smoke-tested and scanned. If the diff touches
   the Dockerfile, the compose files, `.trivyignore.yaml`, a workflow, `scripts/image-test.sh`,
-  `.github/ci-changes.rules` or `docs/internal/release.md`, read
+  `.github/ci-changes.rules`, the Makefile's `RUST_RELEASE_*` settings, `.mk/rust-release.mk`,
+  `.mk/image.mk` or `docs/internal/release.md`, read
   [references/release-and-image.md](references/release-and-image.md) and walk its items: they are
   part of this section.
-- Only gh-composite-actions' `ci-changes` decides that a CI job may skip (`ci.yaml`'s `changes` job,
-  `integration.yaml`'s `changes` step), from the merge commit the run checked out and the base's
-  `.github/ci-changes.rules`, and it fails closed: a path no rule matches, a diff it cannot
-  establish, or a missing or malformed decision runs everything; its `ci-result` accepts a skip only
-  on an explicit, lowercase `false`; a push skips nothing but the advisory `audit`, which the
-  release's own `audit` job runs. A skip decided anywhere else, a condition that skips on a missing
-  decision, an `integration` job that can be skipped as a whole (a required check read as passing),
-  or a path under a `none` rule that code, tests, the image or the integration suite read, is a
-  finding.
+- Code, a test, the image or the integration suite that starts to read a path under a `none` rule of
+  `.github/ci-changes.rules` (`docs/`, every `*.md`, the site's own files) is a finding: a pull
+  request that changes only that path skips the jobs that would notice. The reference has the other
+  rules of a CI skip.
 
 ### Meta-tests must not pass on nothing
 
 A meta-test guards a claim nothing else checks: the toolchain pins and the vacuous flags
 (`meta/tests/toolchain.rs`), the Dockerfile's frontend and bases (`dockerfiles.rs`), the Docker
-boundary (`docker_boundary.rs`), the workspace lints (`workspace_lints.rs`) and the CI skip decision
-and its wiring (`ci_gates.rs`). Run the vacuity
-pass on every one the diff touches, or whose input the diff changes: try to make the guarded thing
-go wrong and see whether the test still notices. A test that passes because its walk found no
-file, its regex matched nothing or its rule never ran is a false pass. Every rule needs a negative
-control that fails on a planted violation, and a non-empty-input assertion. A change that
-loosens one — a wider allowlist, a narrower walk, a dropped negative control, a pattern that no
-longer matches the file it reads — is a finding unless it says why.
+boundary (`docker_boundary.rs`), the workspace lints (`workspace_lints.rs`), the rust-common pins
+and its boundary (`rust_common_pins.rs`, `rust_common_boundary.rs`), the CI skip decision and its
+wiring (`ci_gates.rs`) and the split between the release's build and its write access
+(`release.rs`). Run the vacuity pass on every one the diff touches, or whose input the diff changes:
+try to make the guarded thing go wrong and see whether the test still notices. A test that passes
+because its walk found no file, its regex matched nothing or its rule never ran is a false pass.
+Every rule needs a negative control that fails on a planted violation, and a non-empty-input
+assertion. A change that loosens one — a wider allowlist, a narrower walk, a dropped negative
+control, a pattern that no longer matches the file it reads — is a finding unless it says why.
 
 ## Adversarial passes
 
