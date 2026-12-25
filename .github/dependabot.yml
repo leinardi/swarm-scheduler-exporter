@@ -86,6 +86,12 @@ updates:
 
   - package-ecosystem: "cargo"
     directory: "/"
+    # Works around dependabot/dependabot-core#17352: Dependabot also fetches the root manifest as
+    # "../Cargo.toml", loses the real one, and every grouped update fails with "No Cargo.toml!".
+    # GitHub drops patterns with "..", so ".?" stands in for it; it matches no file here. Remove this
+    # once that issue is fixed.
+    exclude-paths:
+      - ".?/Cargo.toml"
     schedule:
       interval: "monthly"
     cooldown:
