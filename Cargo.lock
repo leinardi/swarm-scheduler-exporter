@@ -35,12 +35,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "940b3a0ca603d1eade50a4846a2afffd5ef57a9feac2c0e2ec2e14f9ead76000"
 
 [[package]]
-name = "arraydeque"
-version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7d902e3d592a523def97af8f317b08ce16b7ab854c1985a0c671e6f15cebc236"
-
-[[package]]
 name = "atomic-waker"
 version = "1.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -218,8 +212,8 @@ checksum = "1c133bc6a41be0d194c306b5506d15e6feeea7b1d6604bd3f8310dfb2ca96486"
 
 [[package]]
 name = "clock"
-version = "4.2.0"
-source = "git+https://github.com/leinardi/rust-common?tag=v4.2.0#7e86fc4c30197a8010cbfc48cfa22d8ad9a6cb74"
+version = "5.0.0"
+source = "git+https://github.com/leinardi/rust-common?tag=v5.0.0#c4f539693986d12e90de90b91565315c9c43f8ff"
 dependencies = [
  "jiff",
  "tokio",
@@ -269,8 +263,8 @@ dependencies = [
 
 [[package]]
 name = "docker-client"
-version = "4.2.0"
-source = "git+https://github.com/leinardi/rust-common?tag=v4.2.0#7e86fc4c30197a8010cbfc48cfa22d8ad9a6cb74"
+version = "5.0.0"
+source = "git+https://github.com/leinardi/rust-common?tag=v5.0.0#c4f539693986d12e90de90b91565315c9c43f8ff"
 dependencies = [
  "bollard",
  "bytes",
@@ -443,11 +437,10 @@ dependencies = [
 
 [[package]]
 name = "granit-parser"
-version = "2.1.0"
+version = "3.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "05f05586d4d4df3d47123207826c40b252728b438a1a07bad3c01ee6bea401df"
+checksum = "0c0c9c8d86604ffb2ea33fd74af1c56902afeabd6570996f27088cd56cbcdaec"
 dependencies = [
- "arraydeque",
  "smallvec",
 ]
 
@@ -1031,8 +1024,8 @@ checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 
 [[package]]
 name = "repo-meta"
-version = "4.2.0"
-source = "git+https://github.com/leinardi/rust-common?tag=v4.2.0#7e86fc4c30197a8010cbfc48cfa22d8ad9a6cb74"
+version = "5.0.0"
+source = "git+https://github.com/leinardi/rust-common?tag=v5.0.0#c4f539693986d12e90de90b91565315c9c43f8ff"
 dependencies = [
  "regex",
  "serde-saphyr",
@@ -1177,9 +1170,9 @@ dependencies = [
 
 [[package]]
 name = "serde-saphyr"
-version = "2.1.1"
+version = "3.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d43fb82d550b07e6f929a58d7d0935182602f48ddead875f5ee313c41c8f07fe"
+checksum = "34d6267b8456f3b735f8b11b9ac358f269f18fddcc948ec588f0fa64cfc230fe"
 dependencies = [
  "annotate-snippets",
  "encoding_rs_io",
@@ -1256,8 +1249,8 @@ dependencies = [
 
 [[package]]
 name = "service-kit"
-version = "4.2.0"
-source = "git+https://github.com/leinardi/rust-common?tag=v4.2.0#7e86fc4c30197a8010cbfc48cfa22d8ad9a6cb74"
+version = "5.0.0"
+source = "git+https://github.com/leinardi/rust-common?tag=v5.0.0#c4f539693986d12e90de90b91565315c9c43f8ff"
 dependencies = [
  "bytes",
  "hyper",
@@ -1434,8 +1427,8 @@ dependencies = [
 
 [[package]]
 name = "testenv-core"
-version = "4.2.0"
-source = "git+https://github.com/leinardi/rust-common?tag=v4.2.0#7e86fc4c30197a8010cbfc48cfa22d8ad9a6cb74"
+version = "5.0.0"
+source = "git+https://github.com/leinardi/rust-common?tag=v5.0.0#c4f539693986d12e90de90b91565315c9c43f8ff"
 dependencies = [
  "bollard",
  "futures-util",
@@ -1635,8 +1628,8 @@ dependencies = [
 
 [[package]]
 name = "tracing-setup"
-version = "4.2.0"
-source = "git+https://github.com/leinardi/rust-common?tag=v4.2.0#7e86fc4c30197a8010cbfc48cfa22d8ad9a6cb74"
+version = "5.0.0"
+source = "git+https://github.com/leinardi/rust-common?tag=v5.0.0#c4f539693986d12e90de90b91565315c9c43f8ff"
 dependencies = [
  "serde_json",
  "tracing",

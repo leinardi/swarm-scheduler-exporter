@@ -140,7 +140,7 @@ server, the `process_*` collector), testenv-core (the harness's generic half) an
 meta-tests' checks). The exporter keeps only what is its own. `make rust-pin-bump TAG=vX.Y.Z`
 moves the pin, and the line below, and checks that only rust-common moved in `Cargo.lock`.
 
-The current pin is `v4.2.0`. <!-- rust-pin-current -->
+The current pin is `v5.0.0`. <!-- rust-pin-current -->
 
 - Where this exporter behaves differently from another project, the difference is a parameter of
   the shared crate, passed from here, never a fork of the code into this repository.
