@@ -51,12 +51,11 @@ These are the ways this exporter breaks that generic reviewers miss.
 
 ### Commit type matches whether it ships
 
-`svu` derives the release from the Conventional Commits since the last tag, and pull requests land
-as merge commits, so every commit in the range counts. A change to the binary or the image that
-users should receive typed `chore`, `docs`, `perf` or `refactor` never ships; tooling typed `fix`
-or `feat` cuts a release with nothing in it; a stray `!` cuts a major; and a word ending in `fix`
-or `feat` right before a colon anywhere in a subject counts as that type (`AGENTS.md`,
-`docs/internal/release.md`).
+Every commit in the range counts, not just the pull request's title (`AGENTS.md`, "Commit
+messages"). A change to the binary or the image that users should receive typed `chore`, `docs`,
+`perf` or `refactor` never ships; tooling typed `fix` or `feat` cuts a release with nothing in it; a
+stray `!` cuts a major; and a word ending in `fix` or `feat` right before a colon anywhere in a
+subject counts as that type.
 
 ### Read-only against Docker — enforced in code, not at runtime
 
@@ -242,15 +241,10 @@ matches the code is a finding.
   `.mk/image.mk` or `docs/internal/release.md`, read
   [references/release-and-image.md](references/release-and-image.md) and walk its items: they are
   part of this section.
-- Only gh-composite-actions' `ci-changes` decides that a CI job may skip (`ci.yaml`'s `changes` job,
-  `integration.yaml`'s `changes` step), from the merge commit the run checked out and the base's
-  `.github/ci-changes.rules`, and it fails closed: a path no rule matches, a diff it cannot
-  establish, or a missing or malformed decision runs everything; its `ci-result` accepts a skip only
-  on an explicit, lowercase `false`; a push skips nothing but the advisory `audit`, which the
-  release's own `audit` job runs. A skip decided anywhere else, a condition that skips on a missing
-  decision, an `integration` job that can be skipped as a whole (a required check read as passing),
-  or a path under a `none` rule that code, tests, the image or the integration suite read, is a
-  finding.
+- Code, a test, the image or the integration suite that starts to read a path under a `none` rule of
+  `.github/ci-changes.rules` (`docs/`, every `*.md`, the site's own files) is a finding: a pull
+  request that changes only that path skips the jobs that would notice. The reference has the other
+  rules of a CI skip.
 
 ### Meta-tests must not pass on nothing
 
