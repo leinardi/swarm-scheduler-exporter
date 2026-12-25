@@ -142,3 +142,6 @@ a pull request therefore lands on `master` as it is and counts toward the versio
 needs a correct type, not just the pull request as a whole. The `conventional-commits` CI job checks
 every one of them. Enabling squash merging would make the pull-request title the commit subject
 instead, and would need a CI check on pull-request titles first.
+
+An automatic reviewer comments on pull requests. On one from a fork, a maintainer starts it. If one
+of its findings is wrong, say why in its conversation.

@@ -445,9 +445,12 @@ file. On `master` only, the `ignorefile` job keeps those entries from lapsing
 ## What the workflows trust
 
 **Every action is pinned to a full commit SHA**, with the version in a trailing comment, in every
-workflow; Dependabot's `github-actions` ecosystem updates the pins. A tag is a mutable pointer, and
-an action that moved would execute inside the release job, which holds `contents: write`,
-`packages: write` and an OIDC identity. The one tool deliberately not pinned is Trivy, which
+workflow, with one exception: `ai-review.yaml` calls the reusable workflows of the maintainer's own
+[ai-code-review](https://github.com/leinardi/ai-code-review) at `@v1`, so that its releases arrive
+without a pull request here. It takes no part in a release. Dependabot's
+`github-actions` ecosystem updates the pins. A tag is a mutable pointer, and an action that moved
+would execute inside the release job, which holds `contents: write`, `packages: write` and an OIDC
+identity. The one tool deliberately not pinned is Trivy, which
 `trivy-gate` installs at its latest release so every scan runs the newest checks
 (`meta/tests/toolchain.rs` fails on a Trivy pin). svu, ShellCheck and cargo-deny are pinned with
 their checksums inside the gh-composite-actions that install them; the zig and cargo-zigbuild
@@ -481,7 +484,8 @@ reviewdog jobs in `ci.yaml` add `pull-requests: write` to post their review. The
 `ignorefile` job writes through a GitHub App installation token instead, with contents and pull
 requests write, to push its branch and open its pull request. The warm-up's
 calling job adds `actions: write`, so the reusable workflow's prune job can delete the older
-pre-commit caches of its ref.
+pre-commit caches of its ref. The `resolve` job of `ai-review.yaml` adds `contents: write` and
+`pull-requests: write` to resolve the review threads of fixed findings; it holds no secret.
 
 **Caches.** The release's Rust build cache is its own (`prefix-key: release`), restored and saved
 only by its `build` job, which runs on `master` only; CI's (`shared-key: ci`) is saved only on
@@ -555,6 +559,10 @@ checked out, fails closed, and is the same action, `ci-changes`, with the same
 
 The release does not depend on the rule: it reads `ci-result` of the commit's `ci.yaml` push run
 and `integration` of its `integration.yaml` push run itself (`require-ci-green`, once for each).
+
+The ruleset also requires `ai-code-review (master)`, which the AI review of each pull request
+reports ([Pull request reviews](../../AGENTS.md#pull-request-reviews)). It is no CI job, and the
+release does not read it.
 
 Once the ruleset is applied, open one pull request and confirm the required checks report under
 exactly the names `ci-result` and `integration`. A required check that never reports blocks every

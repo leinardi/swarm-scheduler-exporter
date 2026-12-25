@@ -1,0 +1,81 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/leinardi/ai-code-review/v1/schema/settings.schema.json
+#
+# How https://github.com/leinardi/ai-code-review reviews the pull requests here. Only the version on
+# master counts. AGENTS.md ("Pull request reviews") says how to work with it.
+
+# gh-leinardi-iac requires the check this reports, so switching it off here blocks every merge.
+approve: true
+
+# The scheduled scan opens its .trivyignore.yaml pull requests as the App trivyignore.
+allowed-bots: ["dependabot[bot]", "trivyignore[bot]"]
+
+guidance:
+  - .agents/skills/adversarial-review/SKILL.md
+  - AGENTS.md
+  # The skill sends the reviewer to this file for these paths.
+  - file: .agents/skills/adversarial-review/references/release-and-image.md
+    paths:
+      - deployments/docker/**
+      - .trivyignore.yaml
+      - .github/workflows/**
+      - .github/ci-changes.rules
+      - scripts/image-test.sh
+      - Makefile
+      - .mk/rust-release.mk
+      - .mk/image.mk
+      - docs/internal/release.md
+
+instructions:
+  - text: |
+      The user-level skills that the review rules name are not available here: judge by the rules in
+      this repository. CI runs the gates, so do not report missing evidence that they were run.
+  - text: |
+      These files are copies from make-common, where a change to them is made and reviewed. Report
+      only an edit that does not come from there, or what would break this repository.
+    paths:
+      - .mk/.mk-common-version
+      - .mk/docker.mk
+      - .mk/help.mk
+      - .mk/image.mk
+      - .mk/password.mk
+      - .mk/pre-commit.mk
+      - .mk/rust-release.mk
+      - .mk/rust.mk
+      - .mk/zensical.mk
+      - scripts/bootstrap-mk-common.sh
+
+# Not written here: generated or vendored. Lock files are left out by default. The Engine API
+# fixtures and the golden files under tests/testdata are kept by hand, so they are reviewed.
+exclude:
+  # Written by the documentation restructure tool.
+  - docs/internal/restructure/*.json
+  # The landing page, used as shipped by repo-docs-toolkit.
+  - docs/stylesheets/home.css
+  - overrides/home.html
+  # Rewritten by make test-integration UPDATE=1 RUN=TestSnapshot_.
+  - testenv/tests/integration/testdata/**
+
+skip:
+  titles: [WIP]
+
+related:
+  - repo: leinardi/rust-common
+    why: >-
+      The shared crates (Cargo.toml, pinned by tag): the Docker connection, the runtime, the HTTP
+      server, the harness and the meta-tests' checks. Look there when a call or the pin changes.
+    clone: on-demand
+  - repo: leinardi/make-common
+    why: >-
+      Where the make fragments the Makefile includes and the license header hook come from. Look
+      there for a target or a variable they read, or when the pinned version moves.
+    clone: on-demand
+  - repo: leinardi/gh-composite-actions
+    why: >-
+      The actions the CI, release and scan workflows call, pinned by commit. Look there for the
+      inputs and behavior of a call, or when the pin moves.
+    clone: on-demand
+  - repo: leinardi/gh-reusable-workflows
+    why: >-
+      The Dependabot release and pre-commit warm-up workflows called here, pinned by commit. Look
+      there for the inputs of a call, or when the pin moves.
+    clone: on-demand

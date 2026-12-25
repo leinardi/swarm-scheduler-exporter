@@ -41,12 +41,14 @@ still worth reporting here if the weekly scheduled scan has not caught it.
 - **Unauthenticated endpoints.** `/metrics` and `/healthz` have no authentication and are meant for
   an internal scrape network. Neither takes input that turns into work: no request parameter causes
   a Docker call.
-- **Supply chain.** Every GitHub Action is pinned to a commit SHA. Every image the workflows and the
-  Dockerfile use is pinned to an index digest, except the `dhi.io` bases, which are pinned by tag
-  because dhi.io rebuilds its tags often; each release records the base digest it shipped. Each
-  release image is scanned for fixable `HIGH` and `CRITICAL` vulnerabilities before its version is
-  tagged, and the latest release is scanned again every week,
-  together with the Rust dependencies (cargo-deny). The release process is described in
+- **Supply chain.** Every GitHub Action is pinned to a commit SHA, except the maintainer's own
+  [ai-code-review](https://github.com/leinardi/ai-code-review), which `ai-review.yaml` calls at
+  `@v1` to review pull requests. It runs on `pull_request_target` and runs no code of the pull
+  request. Every image the workflows and the Dockerfile use is pinned to an index digest, except
+  the `dhi.io` bases, which are pinned by tag because dhi.io rebuilds its tags often; each release
+  records the base digest it shipped. Each release image is scanned for fixable `HIGH` and
+  `CRITICAL` vulnerabilities before its version is tagged, and the latest release is scanned again
+  every week, together with the Rust dependencies (cargo-deny). The release process is described in
   [docs/internal/release.md](docs/internal/release.md).
 
 ## Verifying a release
