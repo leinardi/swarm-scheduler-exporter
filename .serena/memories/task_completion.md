@@ -14,6 +14,6 @@ every row. Most common:
 - `.github/**`: `pre-commit run actionlint --all-files`,
   `cargo test -p meta --test toolchain --test dockerfiles --test ci_gates --test release`.
 - `meta/**`: `cargo test -p meta`.
-- `**/*.md`: `pre-commit run lychee markdownlint-cli2 --files <file>`; prose wraps at 100 columns.
+- `**/*.md`: `pre-commit run markdownlint-cli2 --all-files` (links too); prose wraps at 100 columns.
 - New file: MIT license header with the year of first commit (`.license-headers.conf`).
 - New files must be staged before `make check`: pre-commit skips untracked files.
