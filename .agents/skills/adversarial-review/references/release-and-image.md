@@ -1,9 +1,10 @@
 # Image, release and CI invariants — swarm-scheduler-exporter
 
-Back to [SKILL.md](../SKILL.md). These items belong to its "Endpoint and image hardening" invariants.
-Walk them when the diff touches `deployments/docker/**`, `.trivyignore.yaml`,
-`.github/workflows/**`, `scripts/image-test.sh`, the Makefile's `RUST_RELEASE_*` settings, the
-shared `.mk/rust-release.mk` or `.mk/image.mk`, or `docs/internal/release.md`.
+Back to [SKILL.md](../SKILL.md). These items belong to its "Endpoint and image hardening"
+invariants. Walk them when the diff touches `deployments/docker/**`, `.trivyignore.yaml`,
+`.github/workflows/**`, `.github/ci-changes.rules`, `scripts/image-test.sh`, the Makefile's
+`RUST_RELEASE_*` settings, the shared `.mk/rust-release.mk` or `.mk/image.mk`, or
+`docs/internal/release.md`.
 
 ## The image
 
@@ -13,8 +14,9 @@ shared `.mk/rust-release.mk` or `.mk/image.mk`, or `docs/internal/release.md`.
   to follow by digest: the build stage (`dhi.io/rust:…-debian13-dev`) and the shared `base` stage
   (`dhi.io/static:…`). The `# syntax=` frontend line is pinned by tag and index digest. A base on
   `latest` or with no tag, a digest pin on a dhi.io base, a frontend without a digest, a build-stage
-  Rust release that differs from `rust-toolchain.toml` and the workflows' toolchain steps (patch
-  included), or a zig, cargo-zigbuild or `rust-std` download without its sha256 check, is a finding.
+  Rust release that differs from `rust-toolchain.toml` (patch included; the workflows install that
+  file's release and name none of their own), or a zig, cargo-zigbuild or `rust-std` download
+  without its sha256 check, is a finding.
 - Two targets share the `base` stage, which sets the explicit `USER 65532:65532` (never root, so
   the uid is pinned in the Dockerfile rather than inherited from the base image's default), the
   port, the `--healthcheck` `HEALTHCHECK` and the entrypoint: `runtime`, the default, whose build

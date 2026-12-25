@@ -120,15 +120,16 @@ Three workspace members, listed explicitly in the root `Cargo.toml`, all under t
   compose examples and the socket-proxy allowlist.
 - `.github/workflows/` — `ci.yaml` (`pre-commit-all`, `changes`, `rust`, `image`, `audit`,
   `conventional-commits` and the `ci-result` aggregator; the reviewdog jobs on pull requests),
-  `integration.yaml` (the DinD Swarm suite, required by name), `release.yaml` (`guard`,
-  `ci-green`, `audit`, `build`, `release`; [`docs/internal/release.md`](docs/internal/release.md)),
-  `scheduled-scan.yaml`, `pre-commit-warmup.yaml` and `ai-review.yaml`
+  `integration.yaml` (the DinD Swarm suite, required by name), `release.yaml` (`guard`, `ci-green`,
+  `audit`, `build`, `release`; [`docs/internal/release.md`](docs/internal/release.md)), `docs.yaml`
+  (the documentation site), `scheduled-scan.yaml`, `pre-commit-warmup.yaml` and `ai-review.yaml`
   ([Pull request reviews](#pull-request-reviews)). Shared steps come from
   [gh-composite-actions](https://github.com/leinardi/gh-composite-actions), pinned by SHA.
   `.trivyignore.yaml` holds the scans' accepted findings.
-- `docs/` — the user-facing reference the README links to (`metrics.md`, `configuration.md`,
-  `deployment.md`, `operations.md`, `alerts.md`, `migration.md`), and `internal/release.md`: how a release
-  is cut and recovered, and what CI proves for it.
+- `docs/` — the user-facing pages (`metrics.md`, `configuration.md`, `deployment.md`,
+  `operations.md`, `alerts.md`, `migration.md` and others), published as a Zensical site
+  (`zensical.toml`, `overrides/`, `tools/docs/`), and `internal/release.md`, which is not: how a
+  release is cut and recovered, and what CI proves for it.
 - `.license-headers.conf` — which files carry the licence header and its text, for make-common's
   `check-license-headers` hook.
 - `scripts/` — `image-test.sh` (the image tests in three tiers: CI's full amd64 and reduced arm64
@@ -212,8 +213,8 @@ The ones to keep in mind while writing code:
   (`reconciler/recover.rs`), logs `reconciler recovered from panic` and requests a resync, which
   is why the release profile keeps `panic = "unwind"`.
 - **Bounded work.** Bounded dirty-key set, bounded inspects per cycle, retries with delays, every
-  request under `with_docker_timeout`, and no map keyed by an external ID without an eviction
-  path.
+  request under a deadline (`with_docker_timeout`, or the container poll's own bounds), and no map
+  keyed by an external ID without an eviction path.
 - **The clock is injected.** `clippy.toml` bans `Timestamp::now`, `ZonedDateTime::now`,
   `SystemTime::now` and `std::time::Instant::now`; the time comes from the `Clock` trait, so tests
   drive it with tokio's paused clock. The time comes only through `clock::Clock`; the one
@@ -277,7 +278,7 @@ Run before considering an edit done. `make check` applies to every row.
 | `.github/ci-changes.rules` | `cargo test -p meta --test ci_gates`; keep the skip invariant above and `docs/internal/release.md#required-checks` true |
 | `.license-headers.conf` | `pre-commit run check-license-headers --all-files --verbose` |
 | `meta/**` | `cargo test -p meta` |
-| `**/*.md` | `pre-commit run lychee markdownlint-cli2 --files <file>`; prose wraps at 100 columns |
+| `**/*.md` | `pre-commit run lychee --all-files`, `pre-commit run markdownlint-cli2 --files <file>`; prose wraps at 100 columns |
 
 To work on a shared crate from here, add an uncommitted
 `[patch."https://github.com/leinardi/rust-common"]` table to the root `Cargo.toml`, one
@@ -309,23 +310,25 @@ count). The App `leinardi-ai-review-public` posts the results. It replaces CodeR
 
 ## GitHub conventions
 
-Shared by every `leinardi/*` repository.
+What a change to the workflows and their settings has to keep.
 
-- **Jobs:** every job sets `timeout-minutes` (a composite action cannot time out its own steps).
-  Every checkout that pushes nothing sets `persist-credentials: false`; the release's checkout
-  sets it too, and its tag push passes the token to that one `git push`. Every job that holds a
-  write permission or `id-token` runs in the `release` environment, except the Pages deploy
-  (`docs.yaml`), which runs in `github-pages`, held to `master` the same way, and the `resolve` job
-  of `ai-review.yaml`, which calls a reusable workflow and so can name no environment.
+- **Jobs:** every job with steps of its own sets `timeout-minutes` (a composite action cannot time
+  out its own steps); one that calls a reusable workflow cannot. Every checkout that pushes nothing
+  sets `persist-credentials: false`; the release's checkout sets it too, and its tag push passes the
+  token to that one `git push`. A job that publishes runs in an environment held to `master`: the
+  `release` job in `release`, the Pages deploy (`docs.yaml`) in `github-pages`. The other write
+  permissions are the reviewdog jobs' `pull-requests: write` (`ci.yaml`), and those of two jobs that
+  call a reusable workflow and so can name no environment: `resolve` (`ai-review.yaml`) and the
+  warm-up's `actions: write`.
 - **Pins:** actions and reusable workflows are pinned by commit SHA. The one exception is
   ai-code-review's two reusable workflows in `ai-review.yaml`, which stay at `@v1`: it is the
   maintainer's own, and its releases are to arrive without a pull request here.
 - **Concurrency:** CI (and `integration.yaml`) groups a pull request's runs by
-  `${{ github.workflow }} @ <head label>` and cancels the older one; every other run (a push to
-  the default branch, a dispatch) gets its own group, `${{ github.run_id }}`, because GitHub keeps
-  one pending run per group and the release gate needs CI on the exact commit (see `ci.yaml`). A
-  warm-up uses `<name>-${{ github.ref }}`, never a static group. The release uses the one
-  `release` group and is never cancelled.
+  `${{ github.workflow }} @ <head label>` and cancels the older one; every other run (a push to the
+  default branch, a dispatch) gets its own group, `${{ github.run_id }}`, because GitHub keeps one
+  pending run per group and the release gate needs CI on the exact commit (see `ci.yaml`). A warm-up
+  uses `<name>-${{ github.ref }}`, never a static group. A release (a dispatch, or a push that
+  merges a Dependabot pull request) uses the one `release` group and is never cancelled.
 - **Caches:** the default branch is the only writer, because every pull request can restore its
   caches and the default branch cannot restore a pull request's. The pre-commit cache is saved only
   by `pre-commit-warmup.yaml`; CI restores it with `actions/cache/restore` under the same key,
@@ -336,8 +339,8 @@ Shared by every `leinardi/*` repository.
   beside `shared-key`, which the action ignores); the release's `build` job writes its own,
   `prefix-key: release`.
   No image build uses a layer cache: the prebuilt target is the base plus one COPY.
-- **pre-commit** is pinned to the same version in CI, the warm-up and the
-  `gha-pre-commit-reviewdog-actions` jobs (their `pre-commit-version` input).
+- **pre-commit** is one version everywhere: `pre-commit-all` writes it out, and the warm-up and the
+  `gha-pre-commit-reviewdog-actions` jobs take the default of the release they are pinned to.
 - **Release:** `release.yaml` is a `workflow_dispatch` with an optional `version` and a `dry_run`,
   built from gh-composite-actions (`release-version`, `require-ci-green`, `release-mode`,
   `toolchain-record`, `toolchain-recover`, `check-pinned-bases`, `trivy-gate`,
@@ -350,9 +353,10 @@ Shared by every `leinardi/*` repository.
   Dependabot's work is unreleased and one commit is a `fix(deps)` (gh-reusable-workflows'
   `dependabot-release` with `ecosystems: docker cargo`); every other push stops at that job.
 - **Dependabot:** monthly, `cooldown: default-days: 7`, labels `dependencies` and `ci`, one group
-  per ecosystem. The shipped ecosystems use `fix(deps)`: `cargo` (with `prefix-development:
-  chore(deps)` and separate production and development groups) and `docker` (the runtime base's
-  tag); GitHub Actions and pre-commit use `chore(deps)`.
+  per ecosystem. The shipped ecosystems use `fix(deps)`: `cargo` (with
+  `prefix-development: chore(deps)` and separate production and development groups) and `docker`
+  (the runtime base's tag); GitHub Actions, pre-commit and `uv` (the documentation site's tools) use
+  `chore(deps)`.
 - **Issue and pull request templates:** keep the Step 1/2/3 structure of template-default, with
   this repository's project name, version command, environment block, snippet language and extra
   checkboxes. The pull request checklist always keeps the Conventional Commits and
