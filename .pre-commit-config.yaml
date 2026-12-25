@@ -39,14 +39,14 @@ repos:
         args: ["-oneline", "-shellcheck", "shellcheck -S error"]
         stages: [manual]
   - repo: https://github.com/DavidAnson/markdownlint-cli2
-    rev: v0.24.2
+    rev: v0.25.0
     hooks:
       - id: markdownlint-cli2
         additional_dependencies:
           - markdownlint-rule-table-format@1.0.3
   # Pinned rather than taken from the system, so a developer machine and CI run the same release.
   - repo: https://github.com/shellcheck-py/shellcheck-py
-    rev: v0.11.0.1
+    rev: v0.12.0.1
     hooks:
       - id: shellcheck
         args: ["-x"]
@@ -166,7 +166,7 @@ repos:
   # same release. Policy in droast.toml; its ShellCheck bridge is required and runs the
   # `shellcheck` on PATH, which CI pins with gh-composite-actions' setup-shellcheck.
   - repo: https://github.com/immanuwell/dockerfile-roast
-    rev: 1.7.0
+    rev: 1.9.0
     hooks:
       - id: droast
   # The release version is derived from the commit types since the last tag, so

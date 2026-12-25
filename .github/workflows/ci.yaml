@@ -69,11 +69,12 @@ jobs:
 
       # droast's ShellCheck bridge and actionlint run the shellcheck on PATH: the pinned one, not
       # the runner's. The version is the shellcheck-py rev's in .pre-commit-config.yaml
-      # (meta/tests/toolchain.rs); the action's default sha256 is that release's.
+      # (meta/tests/toolchain.rs); the sha256 is that release's, not the action's default.
       - name: Set up ShellCheck
         uses: leinardi/gh-composite-actions/setup-shellcheck@1c38d6a64dcdb4b0063f6cb3ced9721ed9022541 # v1.6.1
         with:
-          version: v0.11.0
+          version: v0.12.0
+          sha256: 28827970d4166f58329182a0593f506ea54b40e34f18414ff43392baff9dc754
 
       # Restore only: pre-commit-warmup.yaml saves the entry on master under the same key, with the
       # same python_version and pre-commit version as above. The hook environments are bound to the
@@ -149,7 +150,8 @@ jobs:
       - name: Set up ShellCheck
         uses: leinardi/gh-composite-actions/setup-shellcheck@1c38d6a64dcdb4b0063f6cb3ced9721ed9022541 # v1.6.1
         with:
-          version: v0.11.0
+          version: v0.12.0
+          sha256: 28827970d4166f58329182a0593f506ea54b40e34f18414ff43392baff9dc754
 
       - name: Run pre-commit hooks + reviewdog diff
         uses: leinardi/gha-pre-commit-reviewdog-actions/pre-commit-hooks@77e6e852b85ad28aa05bba731fa11be3305a5dac # v2.0.0
