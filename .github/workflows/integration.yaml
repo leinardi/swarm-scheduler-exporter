@@ -43,7 +43,7 @@ jobs:
 
       - name: Decide which jobs the change can affect
         id: changes
-        uses: leinardi/gh-composite-actions/ci-changes@653088eb158889f64905968d2a1a11d42436d5f4 # v1.6.0
+        uses: leinardi/gh-composite-actions/ci-changes@1c38d6a64dcdb4b0063f6cb3ced9721ed9022541 # v1.6.1
 
       - name: Skip the suite
         if: steps.changes.outputs.code == 'false'
