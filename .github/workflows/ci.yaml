@@ -71,7 +71,7 @@ jobs:
       # the runner's. The version is the shellcheck-py rev's in .pre-commit-config.yaml
       # (meta/tests/toolchain.rs); the action's default sha256 is that release's.
       - name: Set up ShellCheck
-        uses: leinardi/gh-composite-actions/setup-shellcheck@653088eb158889f64905968d2a1a11d42436d5f4 # v1.6.0
+        uses: leinardi/gh-composite-actions/setup-shellcheck@1c38d6a64dcdb4b0063f6cb3ced9721ed9022541 # v1.6.1
         with:
           version: v0.11.0
 
@@ -147,7 +147,7 @@ jobs:
 
       # droast's ShellCheck bridge runs the shellcheck on PATH: the pinned one, not the runner's.
       - name: Set up ShellCheck
-        uses: leinardi/gh-composite-actions/setup-shellcheck@653088eb158889f64905968d2a1a11d42436d5f4 # v1.6.0
+        uses: leinardi/gh-composite-actions/setup-shellcheck@1c38d6a64dcdb4b0063f6cb3ced9721ed9022541 # v1.6.1
         with:
           version: v0.11.0
 
@@ -287,7 +287,7 @@ jobs:
 
       - name: Decide which jobs the change can affect
         id: changes
-        uses: leinardi/gh-composite-actions/ci-changes@653088eb158889f64905968d2a1a11d42436d5f4 # v1.6.0
+        uses: leinardi/gh-composite-actions/ci-changes@1c38d6a64dcdb4b0063f6cb3ced9721ed9022541 # v1.6.1
 
   # The Rust workspace: the same workspace-wide commands as make verify-rust and the pre-commit
   # hooks, plus cargo-deny's licences, bans and sources, offline (the advisories are the audit
@@ -344,7 +344,7 @@ jobs:
         run: make rust-doc
 
       - name: Set up cargo-deny
-        uses: leinardi/gh-composite-actions/setup-cargo-deny@653088eb158889f64905968d2a1a11d42436d5f4 # v1.6.0
+        uses: leinardi/gh-composite-actions/setup-cargo-deny@1c38d6a64dcdb4b0063f6cb3ced9721ed9022541 # v1.6.1
 
       # The root is a package as well as the workspace, so rust.mk passes --workspace: without it
       # cargo-deny would check the exporter's graph only, not the meta and testenv crates. Offline
@@ -377,7 +377,7 @@ jobs:
         run: rustup toolchain install --no-self-update
 
       - name: Set up cargo-deny
-        uses: leinardi/gh-composite-actions/setup-cargo-deny@653088eb158889f64905968d2a1a11d42436d5f4 # v1.6.0
+        uses: leinardi/gh-composite-actions/setup-cargo-deny@1c38d6a64dcdb4b0063f6cb3ced9721ed9022541 # v1.6.1
 
       - name: Check the Rust dependencies with cargo-deny
         run: make rust-deny
@@ -418,7 +418,7 @@ jobs:
       # dhi.io bases by an explicit tag (dhi.io rebuilds them too often to follow by digest),
       # anything else by digest. The release runs the same check.
       - name: Check the Dockerfile pins
-        uses: leinardi/gh-composite-actions/check-pinned-bases@653088eb158889f64905968d2a1a11d42436d5f4 # v1.6.0
+        uses: leinardi/gh-composite-actions/check-pinned-bases@1c38d6a64dcdb4b0063f6cb3ced9721ed9022541 # v1.6.1
         with:
           dockerfiles: deployments/docker/Dockerfile
           tag-only-images: dhi.io
@@ -465,7 +465,7 @@ jobs:
       # (meta/tests/toolchain.rs), as the release.
       - name: Set up cargo-zigbuild
         if: steps.dhi.outputs.available == 'true'
-        uses: leinardi/gh-composite-actions/setup-zigbuild@653088eb158889f64905968d2a1a11d42436d5f4 # v1.6.0
+        uses: leinardi/gh-composite-actions/setup-zigbuild@1c38d6a64dcdb4b0063f6cb3ced9721ed9022541 # v1.6.1
         with:
           zig-version: 0.17.0
           cargo-zigbuild-version: 0.24.0
@@ -548,7 +548,7 @@ jobs:
 
     steps:
       - name: Check the needed jobs
-        uses: leinardi/gh-composite-actions/ci-result@653088eb158889f64905968d2a1a11d42436d5f4 # v1.6.0
+        uses: leinardi/gh-composite-actions/ci-result@1c38d6a64dcdb4b0063f6cb3ced9721ed9022541 # v1.6.1
         with:
           needs: ${{ toJSON(needs) }}
           jobs: pre-commit-all conventional-commits changes rust image audit

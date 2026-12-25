@@ -151,11 +151,11 @@ jobs:
       # downloads fail.
       - name: Install svu
         if: github.event_name == 'workflow_dispatch' && inputs.version == ''
-        uses: leinardi/gh-composite-actions/setup-svu@653088eb158889f64905968d2a1a11d42436d5f4 # v1.6.0
+        uses: leinardi/gh-composite-actions/setup-svu@1c38d6a64dcdb4b0063f6cb3ced9721ed9022541 # v1.6.1
 
       - name: Resolve the version to release
         id: version
-        uses: leinardi/gh-composite-actions/release-version@653088eb158889f64905968d2a1a11d42436d5f4 # v1.6.0
+        uses: leinardi/gh-composite-actions/release-version@1c38d6a64dcdb4b0063f6cb3ced9721ed9022541 # v1.6.1
         with:
           version: ${{ github.event_name == 'workflow_dispatch' && inputs.version || needs.dependabot.outputs.version }}
 
@@ -198,14 +198,14 @@ jobs:
 
     steps:
       - name: Require CI green on this commit
-        uses: leinardi/gh-composite-actions/require-ci-green@653088eb158889f64905968d2a1a11d42436d5f4 # v1.6.0
+        uses: leinardi/gh-composite-actions/require-ci-green@1c38d6a64dcdb4b0063f6cb3ced9721ed9022541 # v1.6.1
         with:
           accepted-events: push
 
       # The integration suite (integration.yaml) runs the release binary against a real multi-node
       # Swarm, which ci.yaml cannot: it must have passed on the same push to master too.
       - name: Require the integration suite green on this commit
-        uses: leinardi/gh-composite-actions/require-ci-green@653088eb158889f64905968d2a1a11d42436d5f4 # v1.6.0
+        uses: leinardi/gh-composite-actions/require-ci-green@1c38d6a64dcdb4b0063f6cb3ced9721ed9022541 # v1.6.1
         with:
           workflow: .github/workflows/integration.yaml
           job: integration
@@ -237,7 +237,7 @@ jobs:
         run: rustup toolchain install --no-self-update
 
       - name: Set up cargo-deny
-        uses: leinardi/gh-composite-actions/setup-cargo-deny@653088eb158889f64905968d2a1a11d42436d5f4 # v1.6.0
+        uses: leinardi/gh-composite-actions/setup-cargo-deny@1c38d6a64dcdb4b0063f6cb3ced9721ed9022541 # v1.6.1
 
       - name: Check the Rust dependencies with cargo-deny
         run: make rust-deny
@@ -286,7 +286,7 @@ jobs:
       # switch to it, so a rebuilt binary is byte-identical to one the first attempt published. A
       # fresh release has no tag yet, and this is a no-op.
       - name: Recover the recorded toolchain
-        uses: leinardi/gh-composite-actions/toolchain-recover@653088eb158889f64905968d2a1a11d42436d5f4 # v1.6.0
+        uses: leinardi/gh-composite-actions/toolchain-recover@1c38d6a64dcdb4b0063f6cb3ced9721ed9022541 # v1.6.1
         with:
           toolchains: rust
           rust-targets: x86_64-unknown-linux-musl aarch64-unknown-linux-musl
@@ -303,7 +303,7 @@ jobs:
       # The versions the Makefile pins and the Dockerfile's build stage copies
       # (meta/tests/toolchain.rs), as CI.
       - name: Set up cargo-zigbuild
-        uses: leinardi/gh-composite-actions/setup-zigbuild@653088eb158889f64905968d2a1a11d42436d5f4 # v1.6.0
+        uses: leinardi/gh-composite-actions/setup-zigbuild@1c38d6a64dcdb4b0063f6cb3ced9721ed9022541 # v1.6.1
         with:
           zig-version: 0.17.0
           cargo-zigbuild-version: 0.24.0
@@ -389,7 +389,7 @@ jobs:
       # dhi.io bases by an explicit tag, deliberately not by digest (dhi.io rebuilds them too often
       # to follow by digest), anything else by digest.
       - name: Check the Dockerfile pins
-        uses: leinardi/gh-composite-actions/check-pinned-bases@653088eb158889f64905968d2a1a11d42436d5f4 # v1.6.0
+        uses: leinardi/gh-composite-actions/check-pinned-bases@1c38d6a64dcdb4b0063f6cb3ced9721ed9022541 # v1.6.1
         with:
           dockerfiles: deployments/docker/Dockerfile
           tag-only-images: dhi.io
@@ -431,7 +431,7 @@ jobs:
 
       # As in the build job: the toolchain the tag records on a recovery, a no-op on a fresh release.
       - name: Recover the recorded toolchain
-        uses: leinardi/gh-composite-actions/toolchain-recover@653088eb158889f64905968d2a1a11d42436d5f4 # v1.6.0
+        uses: leinardi/gh-composite-actions/toolchain-recover@1c38d6a64dcdb4b0063f6cb3ced9721ed9022541 # v1.6.1
         with:
           toolchains: rust
           tag: ${{ needs.guard.outputs.recovery == 'true' && needs.guard.outputs.tag || '' }}
@@ -440,7 +440,7 @@ jobs:
       # that an existing tag records exactly this.
       - name: Record the toolchain
         id: toolchains
-        uses: leinardi/gh-composite-actions/toolchain-record@653088eb158889f64905968d2a1a11d42436d5f4 # v1.6.0
+        uses: leinardi/gh-composite-actions/toolchain-record@1c38d6a64dcdb4b0063f6cb3ced9721ed9022541 # v1.6.1
         with:
           toolchains: rust
 
@@ -463,7 +463,7 @@ jobs:
       # rebuilt. docs/internal/release.md describes each mode.
       - name: Decide the release mode
         id: mode
-        uses: leinardi/gh-composite-actions/release-mode@653088eb158889f64905968d2a1a11d42436d5f4 # v1.6.0
+        uses: leinardi/gh-composite-actions/release-mode@1c38d6a64dcdb4b0063f6cb3ced9721ed9022541 # v1.6.1
         with:
           tag: ${{ needs.guard.outputs.tag }}
           image: ${{ env.IMAGE_REPO }}
@@ -787,14 +787,14 @@ jobs:
       # pinned.
       - name: Scan the linux/amd64 image
         if: steps.mode.outputs.build == 'true'
-        uses: leinardi/gh-composite-actions/trivy-gate@653088eb158889f64905968d2a1a11d42436d5f4 # v1.6.0
+        uses: leinardi/gh-composite-actions/trivy-gate@1c38d6a64dcdb4b0063f6cb3ced9721ed9022541 # v1.6.1
         with:
           image: ${{ env.LOCAL_IMAGE }}@${{ steps.platform.outputs.amd64 }}
           platform: linux/amd64
 
       - name: Scan the linux/arm64 image
         if: steps.mode.outputs.build == 'true'
-        uses: leinardi/gh-composite-actions/trivy-gate@653088eb158889f64905968d2a1a11d42436d5f4 # v1.6.0
+        uses: leinardi/gh-composite-actions/trivy-gate@1c38d6a64dcdb4b0063f6cb3ced9721ed9022541 # v1.6.1
         with:
           image: ${{ env.LOCAL_IMAGE }}@${{ steps.platform.outputs.arm64 }}
           platform: linux/arm64
@@ -806,7 +806,7 @@ jobs:
       # would face. It comes before the tag gate, so the remote's tags are read after the wait, right
       # before the point of no return.
       - name: Require the audit to have passed
-        uses: leinardi/gh-composite-actions/require-job-success@653088eb158889f64905968d2a1a11d42436d5f4 # v1.6.0
+        uses: leinardi/gh-composite-actions/require-job-success@1c38d6a64dcdb4b0063f6cb3ced9721ed9022541 # v1.6.1
         with:
           job: audit
 
@@ -1018,7 +1018,7 @@ jobs:
         id: reuse-scan-amd64
         if: ${{ !inputs.dry_run && steps.mode.outputs.mode == 'reuse' }}
         continue-on-error: true # findings in an image already published are warnings
-        uses: leinardi/gh-composite-actions/trivy-gate@653088eb158889f64905968d2a1a11d42436d5f4 # v1.6.0
+        uses: leinardi/gh-composite-actions/trivy-gate@1c38d6a64dcdb4b0063f6cb3ced9721ed9022541 # v1.6.1
         with:
           image: ${{ env.IMAGE_REPO }}@${{ steps.sign.outputs.digest }}
           platform: linux/amd64
@@ -1027,7 +1027,7 @@ jobs:
         id: reuse-scan-arm64
         if: ${{ !inputs.dry_run && steps.mode.outputs.mode == 'reuse' }}
         continue-on-error: true # findings in an image already published are warnings
-        uses: leinardi/gh-composite-actions/trivy-gate@653088eb158889f64905968d2a1a11d42436d5f4 # v1.6.0
+        uses: leinardi/gh-composite-actions/trivy-gate@1c38d6a64dcdb4b0063f6cb3ced9721ed9022541 # v1.6.1
         with:
           image: ${{ env.IMAGE_REPO }}@${{ steps.sign.outputs.digest }}
           platform: linux/arm64
@@ -1067,7 +1067,7 @@ jobs:
       # drafted. A dry run runs it too, as a rehearsal; only the attestation itself is skipped.
       - name: Check which binaries need an attestation
         id: binattest
-        uses: leinardi/gh-composite-actions/binary-attestation-status@653088eb158889f64905968d2a1a11d42436d5f4 # v1.6.0
+        uses: leinardi/gh-composite-actions/binary-attestation-status@1c38d6a64dcdb4b0063f6cb3ced9721ed9022541 # v1.6.1
         with:
           files: |
             dist/${{ env.APP_NAME }}-linux-amd64
