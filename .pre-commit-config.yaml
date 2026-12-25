@@ -41,9 +41,19 @@ repos:
   - repo: https://github.com/DavidAnson/markdownlint-cli2
     rev: v0.25.0
     hooks:
+      # The whole tree on every commit, not only the staged files: a deleted page or a renamed heading
+      # breaks links in Markdown nobody touched, and a deletion passes no file to the hook at all. The
+      # glob reaches the dot directories and .gitignore applies; .claude/skills is a symlink to
+      # .agents/skills, which would be read twice. Pinned to the pre-commit stage, because always_run
+      # makes a hook eligible at commit-msg too.
       - id: markdownlint-cli2
+        args: ["**/*.md", "!.claude/skills"]
+        pass_filenames: false
+        always_run: true
+        stages: [pre-commit]
         additional_dependencies:
           - markdownlint-rule-table-format@1.0.3
+          - markdownlint-rule-relative-links@5.1.4
   # Pinned rather than taken from the system, so a developer machine and CI run the same release.
   - repo: https://github.com/shellcheck-py/shellcheck-py
     rev: v0.12.0.1
@@ -132,20 +142,6 @@ repos:
     hooks:
       - id: cargo-machete
         types_or: [rust, cargo, cargo-lock]
-  # Every relative link and fragment in the Markdown resolves, offline: an external URL is not
-  # fetched. A whole-tree check, so it always runs (deleting a linked page passes no file to the
-  # hook at all) and takes its inputs from args rather than from the file list. --hidden reaches
-  # .github, .agents and .claude, which the glob skips otherwise; .gitignore still applies.
-  - repo: https://github.com/lycheeverse/lychee
-    rev: lychee-v0.24.2
-    hooks:
-      - id: lychee
-        name: lychee
-        args: ["--offline", "--include-fragments", "--no-progress", "--hidden", "--extensions", "md", "."]
-        types: [markdown]
-        pass_filenames: false
-        always_run: true
-        stages: [pre-commit]
   - repo: https://github.com/adrienverge/yamllint
     rev: v1.38.0
     hooks:

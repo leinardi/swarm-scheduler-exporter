@@ -253,7 +253,7 @@ Run before considering an edit done. `make check` applies to every row.
 | `.github/ci-changes.rules` | `cargo test -p meta --test ci_gates`; keep the skip invariant above and `docs/internal/release.md#required-checks` true |
 | `.license-headers.conf` | `pre-commit run check-license-headers --all-files --verbose` |
 | `meta/**` | `cargo test -p meta` |
-| `**/*.md` | `pre-commit run lychee --all-files`, `pre-commit run markdownlint-cli2 --files <file>`; prose wraps at 100 columns |
+| `**/*.md` | `pre-commit run markdownlint-cli2 --all-files` (relative links and fragments, prose wrapped at 100 columns; without `--all-files`, pre-commit hides unstaged edits from the hook) |
 
 To work on a shared crate from here, add an uncommitted
 `[patch."https://github.com/leinardi/rust-common"]` table to the root `Cargo.toml`, one
