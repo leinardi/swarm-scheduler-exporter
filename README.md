@@ -1,7 +1,9 @@
 # Swarm Scheduler Exporter
 
-Prometheus exporter for Docker Swarm focused on **task state visibility**, **accurate desired
-replicas**, and **operability at scale**. Fork of (and huge thanks to)
+<strong>Prometheus exporter for Docker Swarm: see what each service should be running, what it is
+running, and how its tasks, updates and nodes are doing.</strong>
+
+Fork of (and huge thanks to)
 **[akerouanton/swarm-tasks-exporter](https://github.com/akerouanton/swarm-tasks-exporter)**.
 
 ## 💡 What is “Swarm Scheduler Exporter”?
