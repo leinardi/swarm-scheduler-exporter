@@ -63,7 +63,8 @@ stay readable through the proxy: [see what it allows](deployment.md#behind-a-soc
 
 ## Up and running in three commands
 
-Run them on a manager node, with Docker Engine 19.03 or later in Swarm mode:
+Run them on a manager node, with Docker Engine 19.03 or later in Swarm mode and IPsec ESP (IP
+protocol 50) allowed between the nodes:
 
 <div class="rdt-install" markdown>
 
