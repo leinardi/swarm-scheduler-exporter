@@ -162,7 +162,7 @@ repos:
   # same release. Policy in droast.toml; its ShellCheck bridge is required and runs the
   # `shellcheck` on PATH, which CI pins with gh-composite-actions' setup-shellcheck.
   - repo: https://github.com/immanuwell/dockerfile-roast
-    rev: 1.9.0
+    rev: 1.10.0
     hooks:
       - id: droast
   # The release version is derived from the commit types since the last tag, so
